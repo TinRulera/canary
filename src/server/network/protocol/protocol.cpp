@@ -195,7 +195,7 @@ bool Protocol::XTEA_decrypt(NetworkMessage &msg) const {
 	XTEA_transform(buffer, messageLength, false);
 
 	const uint8_t paddingSize = msg.getByte();
-	if (messageLength <= static_cast<size_t>(paddingSize) + sizeof(uint8_t)) {
+	if (paddingSize > 7 || messageLength <= static_cast<size_t>(paddingSize) + sizeof(uint8_t)) {
 		g_logger().error("XTEA_decrypt Failed - invalid padding size: {} for {} decrypted bytes", paddingSize, messageLength);
 		return false;
 	}

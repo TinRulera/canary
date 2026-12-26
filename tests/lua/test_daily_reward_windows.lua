@@ -111,6 +111,8 @@ end
 
 function Player:getPosition()
 	return {
+		z = 7,
+		getDistance = function() return 1 end,
 		sendMagicEffect = function(_, effect)
 			self.effects[#self.effects + 1] = effect
 		end,
@@ -211,7 +213,7 @@ local function fixture(options)
 	currentPlayer = player
 	player:setJokerTokens(options.jokers or 3)
 	player:setStreakLevel(options.streak or 7)
-	player:setDayStreak(2) -- The next real reward is a prey reroll, requiring no item fixtures.
+	player:setDayStreak(1) -- The next real reward is a prey reroll, requiring no item fixtures.
 	player:setNextRewardTime(options.nextRewardTime or S0 + 25 * HOUR)
 	player:setDailyRewardClaimedServerSave(options.claimed)
 	player:setStorageValue(DailyReward.storages.avoidDouble, S0)
@@ -266,9 +268,21 @@ end)
 test("real collection after migration records the counter and resumes tracked windows", function()
 	local player = fixture()
 	login(player)
+	local shrine = { z = 7 }
+	player.sendError = function(_, message) assert(message:match("shrine")) end
+	Tile = function(pos)
+		assert(pos == shrine)
+		return { getItemById = function(_, id) return id == 25720 end }
+	end
+	local function packet()
+		return { getUnreadBytes = function() return 2 end, getByte = function() return 0 end }
+	end
+	assert_equal(false, player:selectDailyReward(packet()))
+	DailyReward.shrines[player:getId()] = { guid = player:getGuid(), id = 25720, pos = shrine, expires = os.time() + 60 }
 	assert_equal(
 		true,
 		player:selectDailyReward({
+			getUnreadBytes = function() return 2 end,
 			getByte = function()
 				return 0 -- Shrine collection.
 			end,
@@ -277,7 +291,7 @@ test("real collection after migration records the counter and resumes tracked wi
 	assert_equal(1, player.preyCards)
 	assert_equal(1, #history)
 	assert_equal(1, #player.effects)
-	assert_equal(3, player:getDayStreak())
+	assert_equal(2, player:getDayStreak())
 	assert_equal(8, player:getStreakLevel())
 	assert_equal(2, player:getDailyRewardClaimedServerSave())
 	assert_equal(S0 + 60 * HOUR, player:getNextRewardTime())

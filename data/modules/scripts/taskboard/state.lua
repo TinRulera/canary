@@ -125,10 +125,10 @@ return function(api)
 			raceId = raceId,
 			required = integer(read(taskScope, "required", 0), 0, 0xFFFF),
 			experience = integer(read(taskScope, "experience", 0), 0, 0xFFFFFFFF),
-			bountyPoints = integer(read(taskScope, "bounty-points", 0), 0, 0xFF),
+			bountyPoints = integer(read(taskScope, "bounty-points", 0), 0, 0xFFFF),
 			current = integer(read(taskScope, "current", 0), 0, 0xFFFF),
 			state = integer(read(taskScope, "state", api.taskState.notSelected), api.taskState.notSelected, api.taskState.completed),
-			marker = integer(read(taskScope, "marker", api.taskKind.normal), api.taskKind.normal, api.taskKind.gold),
+			marker = integer(read(taskScope, "marker", api.taskKind.normal), api.taskKind.normal, api.taskKind.platinum),
 		}
 	end
 
@@ -157,10 +157,10 @@ return function(api)
 					raceId = raceId,
 					required = required,
 					experience = integer(task.experience, 0, 0xFFFFFFFF),
-					bountyPoints = integer(task.bountyPoints, 0, 0xFF),
+					bountyPoints = integer(task.bountyPoints, 0, 0xFFFF),
 					current = current,
 					state = taskState,
-					marker = integer(task.marker, api.taskKind.normal, api.taskKind.gold),
+					marker = integer(task.marker, api.taskKind.normal, api.taskKind.platinum),
 				}
 				if taskState == api.taskState.notSelected then
 					table.insert(options, normalized)
@@ -307,6 +307,13 @@ return function(api)
 
 		local general = root:scoped("general")
 		state.general.bountyPoints = integer(read(general, "bounty-points", 0), 0, 0xFFFFFFFF)
+		state.general.elitePoints = integer(read(general, "elitePoints", 0), 0, 4294967295)
+		state.general.elitePromotion = integer(read(general, "elitePromotion", 0), 0, 50)
+		state.general.activeDifficulty = integer(read(general, "activeDifficulty", 0), 0, 3)
+		state.general.elite = read(general, "elite", false) == true
+		state.general.nextElite = read(general, "nextElite", false) == true
+		state.general.weeklyTalisman = read(general, "weeklyTalisman", false) == true
+		state.general.doubleReroll = read(general, "doubleReroll", false) == true
 		state.general.soulseals = integer(read(general, "soulseals", 0), 0, 0xFFFFFFFF)
 		state.general.weeklyExpansionUnlocked = isWeeklyExpansionUnlocked(player)
 		local shopOutfits = root:scoped("shop-outfits")
@@ -321,7 +328,7 @@ return function(api)
 
 		local bounty = root:scoped("bounty")
 		state.bounty.difficulty = api.normalizeDifficulty(read(bounty, "difficulty", state.bounty.difficulty), state.bounty.difficulty)
-		state.bounty.dailyRerolls = integer(read(bounty, "daily-rerolls", 0), 0, api.config.bounty.maxDailyRerolls)
+		state.bounty.dailyRerolls = integer(read(bounty, "daily-rerolls", 0), 0, state.general.doubleReroll and 20 or api.config.bounty.maxDailyRerolls)
 		state.bounty.lastRerollClaim = integer(read(bounty, "last-reroll-claim", 0), 0)
 		local taskCount = integer(read(bounty, "task-count", 0), 0, api.config.bounty.slotCount)
 		state.bounty.tasks = {}
@@ -406,7 +413,7 @@ return function(api)
 		taskScope:set("race-id", api.clampU16(task.raceId))
 		taskScope:set("required", api.clampU16(task.required))
 		taskScope:set("experience", api.clampU32(task.experience))
-		taskScope:set("bounty-points", api.clampByte(task.bountyPoints))
+		taskScope:set("bounty-points", api.clampU16(task.bountyPoints))
 		taskScope:set("current", api.clampU16(task.current))
 		taskScope:set("state", api.clampByte(task.state))
 		taskScope:set("marker", api.clampByte(task.marker))
@@ -424,6 +431,13 @@ return function(api)
 
 		local general = root:scoped("general")
 		general:set("bounty-points", api.clampU32(state.general.bountyPoints))
+		general:set("elitePoints", state.general.elitePoints or 0)
+		general:set("elitePromotion", state.general.elitePromotion or 0)
+		general:set("activeDifficulty", state.general.activeDifficulty or 0)
+		general:set("elite", state.general.elite == true)
+		general:set("nextElite", state.general.nextElite == true)
+		general:set("weeklyTalisman", state.general.weeklyTalisman == true)
+		general:set("doubleReroll", state.general.doubleReroll == true)
 		general:set("soulseals", api.clampU32(state.general.soulseals))
 		general:set("weekly-expansion-unlocked", state.general.weeklyExpansionUnlocked == true)
 		local shopOutfits = root:scoped("shop-outfits")

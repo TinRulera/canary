@@ -1,6 +1,12 @@
 local templeScroll = Action()
 
 function templeScroll.onUse(player, item, fromPosition, target, toPosition, isHotkey)
+	local expires = item:getCustomAttribute("reward-expiry")
+	if expires and os.time() >= expires then
+		item:remove()
+		player:sendCancelMessage("This temporary temple scroll has expired.")
+		return true
+	end
 	local inPz = player:getTile():hasFlag(TILESTATE_PROTECTIONZONE)
 	local inFight = player:isPzLocked() or player:getCondition(CONDITION_INFIGHT, CONDITIONID_DEFAULT)
 	if inPz or not inFight then

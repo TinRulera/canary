@@ -2936,6 +2936,69 @@ test("god admin operations preserve state when persistence fails", function()
 	assert_true(succeeded, failure)
 end)
 
+test("15.40 Elite purchases, Platinum rewards, KV reload and packet widths", function()
+	storage = {}
+	player.client = { version = 1540 }
+	function player:isPremium() return true end
+	local state = api.state.load(player)
+	local g = state.general
+	g.elitePoints = 3600
+	local first = api.getShopOfferCount() + 1
+	for slot = 0, 2 do assert_true(api.rules.purchaseShopOffer(player, state, first + slot)) end
+	assert_equal(false, api.rules.purchaseShopOffer(player, state, first + 2))
+	assert_equal(0, g.elitePoints)
+	g.elite, g.activeDifficulty = true, 3
+	state.bounty.dailyRerolls = 20
+	state.bounty.tasks = { { raceId = 100, current = 1, required = 10, experience = 10000, bountyPoints = 400, marker = 3, state = 1 } }
+	api.state.save(player, state)
+	state = api.state.load(player)
+	assert_equal(20, state.bounty.dailyRerolls)
+	assert_equal(1, state.general.elitePromotion)
+	assert_true(state.general.weeklyTalisman)
+	assert_equal(480, api.eliteReward(state, state.bounty.tasks[1]))
+	assert_equal(400, state.bounty.tasks[1].bountyPoints)
+	local count = #sentMessages
+	api.wire.sendBounty(player, state)
+	local e = sentMessages[count + 1].events
+	assert_equal("u32", e[8].operation)
+	assert_equal(20000, e[8].value)
+	assert_equal("u16", e[9].operation)
+	assert_equal(480, e[14].value)
+	assert_equal(20, e[#e].value)
+end)
+
+test("Elite combat affects only negative components until the last kill", function()
+	local monster = {
+		isMonster = function() return true end,
+		getType = function() return { raceId = function() return 100 end } end,
+	}
+	function player:isPlayer() return true end
+	function player:isMonster() return false end
+	local combat = registeredCallbacks.TaskboardCreatureOnCombat.creatureOnCombat
+	local damage = { primary = { value = -100 }, secondary = { value = -12 } }
+	combat(player, monster, damage)
+	assert_equal(-75, damage.primary.value)
+	assert_equal(-9, damage.secondary.value)
+	damage.primary.value, damage.secondary.value = 20, -8
+	combat(monster, player, damage)
+	assert_equal(20, damage.primary.value)
+	assert_equal(-14, damage.secondary.value)
+	local state = api.state.load(player)
+	state.bounty.tasks[1].current = 10
+	api.state.save(player, state)
+	combat(monster, player, damage)
+	assert_equal(-14, damage.secondary.value)
+end)
+
+test("15.40 difficulty selection rejects missing or invalid Elite flags", function()
+	local before = #sentMessages
+	api.actions.handle(player, makeReader({ 2, 0 }))
+	api.actions.handle(player, makeReader({ 2, 0, 2 }))
+	assert_equal(before, #sentMessages)
+	api.actions.handle(player, makeReader({ 2, 0, 1 }))
+	assert_true(api.state.load(player).general.nextElite)
+end)
+
 print(string.format("\n%d passed, %d failed", passed, failed))
 if #errors > 0 then
 	print("\nFailed tests:")

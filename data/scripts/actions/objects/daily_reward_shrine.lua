@@ -1,7 +1,8 @@
 local dailyRewardShrine = Action()
 
 function dailyRewardShrine.onUse(player, item, fromPosition, itemEx, toPosition)
-	DailyReward.loadDailyReward(player, 0)
+	DailyReward.shrines[player:getId()] = { guid = player:getGuid(), id = item:getId(), pos = item:getPosition(), expires = os.time() + 60 }
+	DailyReward.loadDailyReward(player:getId(), 0)
 	return true
 end
 

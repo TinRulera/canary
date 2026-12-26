@@ -9,6 +9,8 @@
 
 #pragma once
 
+#include "game/movement/position.hpp"
+
 #include "lua/creature/actions.hpp"
 #include "creatures/players/components/wheel/wheel_definitions.hpp"
 
@@ -45,7 +47,7 @@ public:
 
 	std::shared_ptr<InstantSpell> getInstantSpellById(uint16_t spellId);
 
-	TalkActionResult_t playerSaySpell(const std::shared_ptr<Player> &player, std::string &words);
+	TalkActionResult_t playerSaySpell(const std::shared_ptr<Player> &player, std::string &words, Direction castDirection = DIRECTION_NONE);
 
 	static Position getCasterPosition(const std::shared_ptr<Creature> &creature, Direction dir);
 
@@ -316,7 +318,7 @@ private:
 class InstantSpell final : public Spell {
 public:
 	InstantSpell();
-	bool playerCastInstant(const std::shared_ptr<Player> &player, std::string &param) const;
+	bool playerCastInstant(const std::shared_ptr<Player> &player, std::string &param, Direction castDirection = DIRECTION_NONE) const;
 
 	bool castSpell(const std::shared_ptr<Creature> &creature) override;
 	bool castSpell(const std::shared_ptr<Creature> &creature, const std::shared_ptr<Creature> &target) override;

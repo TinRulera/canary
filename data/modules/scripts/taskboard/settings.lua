@@ -56,6 +56,7 @@ return function(api)
 		normal = 0,
 		silver = 1,
 		gold = 2,
+		platinum = 3,
 	}
 
 	api.offerKind = {
@@ -307,6 +308,25 @@ return function(api)
 		return clamp(value, api.difficulty.beginner, api.difficulty.master)
 	end
 
+	function api.winter(player)
+		local client = player and player.getClient and player:getClient()
+		return (tonumber(client and (client.buildVersion or client.version)) or 0) >= 1540
+	end
+
+	function api.eliteReward(state, task)
+		if not state.general.elite then return 0 end
+		return ({ 1, 10, 30, 60 })[state.general.activeDifficulty + 1] * 2 ^ task.marker
+	end
+
+	function api.elitePrice(state, index)
+		local g = state.general
+		local n = g.elitePromotion or 0
+		if index == 0 and n < 50 then return 100 + 50 * n * (n + 1) end
+		if index == 1 and not g.weeklyTalisman then return 2500 end
+		if index == 2 and not g.doubleReroll then return 1000 end
+		return 0
+	end
+
 	function api.getUpgradeCost(level)
 		level = clamp(level, 0, api.config.upgrades.maxLevel)
 		return api.clampU16(api.config.upgrades.baseCost + (level * api.config.upgrades.costPerLevel))
@@ -455,13 +475,13 @@ return function(api)
 			end
 		end
 
-		local numericVersion = math.floor(api.toFiniteNumber(client and client.version, 0))
+		local numericVersion = math.floor(api.toFiniteNumber(client and (client.buildVersion or client.version), 0))
 		return numericVersion >= 1521
 	end
 
 	function api.supportsOfficialTaskboard(player)
 		local client = player and player:getClient()
-		local numericVersion = tonumber(client and client.version) or 0
+		local numericVersion = tonumber(client and (client.buildVersion or client.version)) or 0
 		if numericVersion >= 1520 then
 			return true
 		end

@@ -743,6 +743,10 @@ void WeaponProficiency::addExperience(uint32_t experience, uint16_t weaponId /* 
 	}
 
 	experience = scaleWeaponProficiencyExperienceGain(experience);
+	const auto streak = m_player.kv()->scoped("daily-reward")->get("streak");
+	if (streak && uniform_random(1, 100) <= std::min(7.0, streak->getNumber())) {
+		experience = static_cast<uint32_t>(std::min<uint64_t>(2ULL * experience, std::numeric_limits<uint32_t>::max()));
+	}
 	if (experience == 0) {
 		return;
 	}

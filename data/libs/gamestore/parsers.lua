@@ -247,7 +247,13 @@ local function parseBuyStoreOffer(playerId, msg)
 	local player = Player(playerId)
 	local id = msg:getU32()
 	local offer = GameStore.getOfferById(id)
+	if not player then return false end
+	local client = player:getClient()
+	local winter = (client.buildVersion or client.version) >= 1540
+	if winter and msg:getUnreadBytes() < 2 then return false end
+	local currency = winter and msg:getByte() or 0
 	local productType = msg:getByte()
+	if currency ~= 0 and currency ~= 1 then return false end
 	local configuredString
 	local configuredByte
 	if not offer then
@@ -301,7 +307,15 @@ local function parseBuyStoreOffer(playerId, msg)
 		offerPrice = 0
 	end
 	-- Check if offer can be honored
-	if offerPrice > 0 and not player:canPayForOffer(offerPrice, offerCoinType) then
+	local tokens = player:kv():get("cosmetic-tokens") or 0
+	if currency == 1 then
+		local types = GameStore.OfferTypes
+		if not table.contains({types.OFFER_TYPE_OUTFIT, types.OFFER_TYPE_OUTFIT_ADDON, types.OFFER_TYPE_MOUNT, types.OFFER_TYPE_HOUSE}, offer.type)
+			or useOfferConfigure(offer.type) == GameStore.ConfigureOffers.SHOW_CONFIGURE
+			or offerPrice <= 0 or tokens < offerPrice then
+			return queueSendStoreAlertToUser("This offer cannot be paid with your Cosmetic Tokens.", 250, playerId)
+		end
+	elseif offerPrice > 0 and not player:canPayForOffer(offerPrice, offerCoinType) then
 		return queueSendStoreAlertToUser("You don't have enough coins. Your purchase has been cancelled.", 250, playerId)
 	end
 
@@ -388,7 +402,15 @@ local function parseBuyStoreOffer(playerId, msg)
 	end
 	local configure = useOfferConfigure(offer.type)
 	if configure ~= GameStore.ConfigureOffers.SHOW_CONFIGURE then
-		if not player:makeCoinTransaction(offer) then
+		if currency == 1 then
+			player:kv():set("cosmetic-tokens", tokens - offerPrice)
+			local balance = NetworkMessage()
+			balance:addByte(0xEE)
+			balance:addByte(89)
+			balance:addU32(tokens - offerPrice)
+			balance:sendToPlayer(player)
+			return addPlayerEvent(sendStorePurchaseSuccessful, 650, playerId, string.format("Purchased %s for %d Cosmetic Tokens.", offer.name, offerPrice))
+		elseif not player:makeCoinTransaction(offer) then
 			return player:showInfoModal("Error", "Purchase transaction error")
 		end
 

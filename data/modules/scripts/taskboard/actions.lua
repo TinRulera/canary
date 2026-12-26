@@ -41,7 +41,7 @@ return function(api)
 		return msg:getU16()
 	end
 
-	local function parse(msg)
+	local function parse(msg, player)
 		local action = readByte(msg)
 		if action == nil or not knownActions[action] then
 			return nil, "unknown action", action
@@ -53,7 +53,7 @@ return function(api)
 			if payload[1] == nil then
 				return nil, "missing byte payload", action
 			end
-		elseif u16Payload[action] then
+		elseif u16Payload[action] and not (action == api.action.unlockPreference and api.winter(player)) then
 			payload[1] = readU16(msg)
 			if payload[1] == nil then
 				return nil, "missing u16 payload", action
@@ -66,6 +66,10 @@ return function(api)
 			end
 		end
 
+		if action == api.action.chooseBountyDifficulty and api.winter(player) then
+			payload[2] = readByte(msg)
+			if not payload[2] or payload[2] > 1 then return nil, "invalid Elite flag", action end
+		end
 		if msg:getUnreadBytes() > 0 then
 			return nil, "unexpected trailing bytes", action
 		end
@@ -84,7 +88,7 @@ return function(api)
 
 	function actions.handle(player, msg)
 		local unreadBefore = api.diagnostics.unreadBytes(msg)
-		local action, payloadOrReason, rejectedAction = parse(msg)
+		local action, payloadOrReason, rejectedAction = parse(msg, player)
 		if not action then
 			logMalformed(player, payloadOrReason, rejectedAction, unreadBefore, api.diagnostics.unreadBytes(msg))
 			return
@@ -106,13 +110,13 @@ return function(api)
 		elseif action == api.action.openShop then
 			responseWindow = api.window.shop
 		elseif action == api.action.chooseBountyDifficulty then
-			changed = api.rules.chooseBountyDifficulty(player, state, payloadOrReason[1])
+			changed = api.rules.chooseBountyDifficulty(player, state, payloadOrReason[1], payloadOrReason[2] == 1)
 		elseif action == api.action.rerollBounty then
 			changed = api.rules.rerollBounty(player, state)
 		elseif action == api.action.claimDailyReroll then
 			changed = api.rules.claimDailyReroll(state)
 		elseif action == api.action.selectBounty then
-			changed = api.rules.selectBounty(state, payloadOrReason[1])
+			changed = api.rules.selectBounty(state, payloadOrReason[1], player)
 		elseif action == api.action.claimBounty then
 			changed = api.rules.claimBounty(player, state)
 		elseif action == api.action.upgradeTalisman then

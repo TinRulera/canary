@@ -79,7 +79,7 @@ namespace {
 Spells::Spells() = default;
 Spells::~Spells() = default;
 
-TalkActionResult_t Spells::playerSaySpell(const std::shared_ptr<Player> &player, std::string &words) {
+TalkActionResult_t Spells::playerSaySpell(const std::shared_ptr<Player> &player, std::string &words, Direction castDirection) {
 	auto maxOnline = g_configManager().getNumber(MAX_PLAYERS_PER_ACCOUNT);
 	const auto &tile = player->getTile();
 	if (maxOnline > 1 && player->getAccountType() < ACCOUNT_TYPE_GAMEMASTER && tile && !tile->hasFlag(TILESTATE_PROTECTIONZONE)) {
@@ -148,7 +148,7 @@ TalkActionResult_t Spells::playerSaySpell(const std::shared_ptr<Player> &player,
 		return TALKACTION_FAILED;
 	}
 
-	if (instantSpell->playerCastInstant(player, param)) {
+	if (instantSpell->playerCastInstant(player, param, castDirection)) {
 		words = instantSpell->getWords();
 
 		if (instantSpell->getHasParam() && !param.empty()) {
@@ -1168,7 +1168,7 @@ void Spell::setLockedPZ(bool b) {
 
 InstantSpell::InstantSpell() = default;
 
-bool InstantSpell::playerCastInstant(const std::shared_ptr<Player> &player, std::string &param) const {
+bool InstantSpell::playerCastInstant(const std::shared_ptr<Player> &player, std::string &param, Direction castDirection) const {
 	if (!playerSpellCheck(player)) {
 		return false;
 	}
@@ -1268,7 +1268,9 @@ bool InstantSpell::playerCastInstant(const std::shared_ptr<Player> &player, std:
 		auto variantPosition = player->getPosition();
 		var.pos = variantPosition;
 
-		if (needDirection) {
+		if (needDirection && castDirection != DIRECTION_NONE) {
+			var.pos = Spells::getCasterPosition(player, castDirection);
+		} else if (needDirection) {
 			applyInstantSpellDirection(player, var, variantPosition, getSpellId());
 		}
 

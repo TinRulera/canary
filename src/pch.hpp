@@ -48,6 +48,7 @@
 #include <unordered_set>
 #include <queue>
 #include <random>
+#include <bit>
 #include <ranges>
 #include <algorithm>
 #include <regex>

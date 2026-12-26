@@ -23,56 +23,8 @@ local ClientPackets = {
 	JokerResource = 0x15,
 }
 
---[[-- Constants
-Please do not edit any of the next constants:
-	]]
-
---[[ Overall ]]
---
-local DAILY_REWARD_COUNT = 7
 local REWARD_FROM_SHRINE = 0
 local REWARD_FROM_PANEL = 1
-
---[[ Bonuses ]]
---
-local DAILY_REWARD_NONE = 1
-local DAILY_REWARD_HP_REGENERATION = 2
-local DAILY_REWARD_MP_REGENERATION = 3
-local DAILY_REWARD_STAMINA_REGENERATION = 4
-local DAILY_REWARD_DOUBLE_HP_REGENERATION = 5
-local DAILY_REWARD_DOUBLE_MP_REGENERATION = 6
-local DAILY_REWARD_SOUL_REGENERATION = 7
-
---[[ Reward Types ]]
---
-
--- Server Types
-local DAILY_REWARD_TYPE_ITEM = 1
-local DAILY_REWARD_TYPE_STORAGE = 2
-local DAILY_REWARD_TYPE_PREY_REROLL = 3
-local DAILY_REWARD_TYPE_XP_BOOST = 4
-
--- Client Types
-local DAILY_REWARD_SYSTEM_SKIP = 1
-local DAILY_REWARD_SYSTEM_TYPE_ONE = 1
-local DAILY_REWARD_SYSTEM_TYPE_TWO = 2
-local DAILY_REWARD_SYSTEM_TYPE_OTHER = 1
-local DAILY_REWARD_SYSTEM_TYPE_PREY_REROLL = 2
-local DAILY_REWARD_SYSTEM_TYPE_XP_BOOST = 3
-
---[[ Account Status ]]
---
-local DAILY_REWARD_STATUS_FREE = 0
-local DAILY_REWARD_STATUS_PREMIUM = 1
-
-local DailyRewardItems = {
-	[0] = { 266, 268 }, -- God/no vocation character
-	[VOCATION.BASE_ID.PALADIN] = { 266, 236, 268, 237, 7642, 23374, 3203, 3161, 3178, 3153, 3197, 3149, 3164, 3200, 3192, 3188, 3190, 3189, 3191, 3158, 3152, 3180, 3173, 3176, 3195, 3175, 3155, 3202 },
-	[VOCATION.BASE_ID.DRUID] = { 266, 268, 237, 238, 23373, 3203, 3161, 3178, 3153, 3197, 3149, 3164, 3200, 3192, 3188, 3190, 3189, 3156, 3191, 3158, 3152, 3180, 3173, 3176, 3195, 3175, 3155, 3202 },
-	[VOCATION.BASE_ID.SORCERER] = { 266, 268, 237, 238, 23373, 3203, 3161, 3178, 3153, 3197, 3149, 3164, 3200, 3192, 3188, 3190, 3189, 3191, 3158, 3152, 3180, 3173, 3176, 3195, 3175, 3155, 3202 },
-	[VOCATION.BASE_ID.KNIGHT] = { 266, 236, 239, 7643, 23375, 268, 3203, 3161, 3178, 3153, 3197, 3149, 3164, 3200, 3192, 3188, 3190, 3189, 3191, 3158, 3152, 3180, 3173, 3176, 3195, 3175, 3155, 3202 },
-	[VOCATION.BASE_ID.MONK] = { 266, 236, 268, 237, 7642, 23374, 3203, 3161, 3178, 3153, 3197, 3149, 3164, 3200, 3192, 3188, 3190, 3189, 3191, 3158, 3152, 3180, 3173, 3176, 3195, 3175, 3155, 3202 },
-}
 
 DailyReward = {
 	testMode = false,
@@ -104,95 +56,15 @@ DailyReward = {
 	},
 
 	rewards = {
-		-- day
-		[1] = {
-			type = DAILY_REWARD_TYPE_ITEM,
-			systemType = DAILY_REWARD_SYSTEM_TYPE_ONE,
-			freeAccount = 5,
-			premiumAccount = 10,
-		},
-		[2] = {
-			type = DAILY_REWARD_TYPE_ITEM,
-			systemType = DAILY_REWARD_SYSTEM_TYPE_ONE,
-			freeAccount = 5,
-			premiumAccount = 10,
-		},
-		[3] = {
-			type = DAILY_REWARD_TYPE_PREY_REROLL,
-			systemType = DAILY_REWARD_SYSTEM_TYPE_TWO,
-			freeAccount = 1,
-			premiumAccount = 2,
-		},
-		[4] = {
-			type = DAILY_REWARD_TYPE_ITEM,
-			systemType = DAILY_REWARD_SYSTEM_TYPE_ONE,
-			freeAccount = 10,
-			premiumAccount = 20,
-		},
-		[5] = {
-			type = DAILY_REWARD_TYPE_PREY_REROLL,
-			systemType = DAILY_REWARD_SYSTEM_TYPE_TWO,
-			freeAccount = 1,
-			premiumAccount = 2,
-		},
-		[6] = {
-			type = DAILY_REWARD_TYPE_ITEM,
-			systemType = DAILY_REWARD_SYSTEM_TYPE_ONE,
-			items = { 28540, 28541, 28542, 28543, 28544, 28545, 44064, 50292 },
-			freeAccount = 1,
-			premiumAccount = 2,
-			itemCharges = 50,
-		},
-		[7] = {
-			type = DAILY_REWARD_TYPE_XP_BOOST,
-			systemType = DAILY_REWARD_SYSTEM_TYPE_TWO,
-			freeAccount = 10,
-			premiumAccount = 30,
-		},
-		-- Storage reward template
-		--[[[5] = {
-			type = DAILY_REWARD_TYPE_STORAGE,
-			systemType = DAILY_REWARD_SYSTEM_TYPE_TWO,
-			freeCount = 1,
-			premiumCount = 2,
-			freeAccount = {
-				things = {
-					[1] = {
-						name = "task boost",
-						id = 1, -- this number can't be repeated
-						quantity = 1,
-						storages = {
-							{storageId = 23454, value = 1},
-							{storageId = 45141, value = 2},
-							{storageId = 45141, value = 3}
-						}
-					}
-				}
-			},
-			premiumAccount = {
-				things = {
-					[1] = {
-						name = "task boostss",
-						id = 2, -- this number can't be repeated
-						quantity = 1,
-						storages = {
-							{storageId = 23454, value = 1}
-						}
-					},
-					[2] = {
-						name = "another task boost",
-						id = 3, -- this number can't be repeated
-						quantity = 2,
-						storages = {
-							{storageId = 23454, value = 1},
-							{storageId = 45141, value = 2},
-							{storageId = 45141, value = 3}
-						}
-					}
-				}
-			}
-		},]]
+		{ type = 4, freeAccount = 2, premiumAccount = 4 },
+		{ type = 2, freeAccount = 1, premiumAccount = 2 },
+		{ type = 1, freeAccount = 1, premiumAccount = 1 },
+		{ type = 3, freeAccount = 10, premiumAccount = 25 },
+		{ type = 4, freeAccount = 3, premiumAccount = 6 },
+		{ type = 2, freeAccount = 1, premiumAccount = 2 },
+		{ type = 3, freeAccount = 20, premiumAccount = 50 },
 	},
+	shrines = {},
 }
 
 function onRecvbyte(player, msg, byte)
@@ -388,22 +260,21 @@ function Player.sendOpenRewardWall(self, shrine)
 		msg:addU32(GetDailyRewardLastServerSave() + DailyReward.serverTimeThreshold)
 	end
 	msg:addByte(self:getDayStreak()) -- current reward? day = 0, day 1, ... this should be resetted to 0 every week imo
-	if DailyReward.isRewardTaken(self:getId()) then -- state (player already took reward? but just make sure noone wpe)
-		msg:addByte(1)
-		msg:addString("Sorry, you have already taken your daily reward or you are unable to collect it.", "Player.sendOpenRewardWall - Sorry, you have already taken your daily reward or you are unable to collect it.") -- Unknown message
-		if self:getJokerTokens() > 0 then
-			msg:addByte(1)
-			msg:addU16(self:getJokerTokens())
-		else
-			msg:addByte(0)
-		end
+	msg:addByte(0) -- no message
+	if DailyReward.isRewardTaken(self:getId()) and not DailyReward.testMode then
+		msg:addByte(0) -- collected
 	else
-		msg:addByte(0)
-		msg:addByte(2)
-		msg:addU32(GetDailyRewardLastServerSave() + DailyReward.serverTimeThreshold) --timeLeft to pickUp reward without loosing streak
+		msg:addByte(2) -- running
+		local period = DailyReward.serverTimeThreshold
+		local deadline = GetDailyRewardLastServerSave() + period
+		local now = os.time()
+		if period > 0 and deadline <= now then
+			deadline = deadline + (1 + math.floor((now - deadline) / period)) * period
+		end
+		msg:addU32(deadline)
 		msg:addU16(self:getJokerTokens())
 	end
-	msg:addU16(self:getStreakLevel()) -- day strike
+	msg:addU16(self:getStreakLevel())
 	msg:sendToPlayer(self)
 end
 
@@ -428,7 +299,20 @@ function Player.selectDailyReward(self, msg)
 		return false
 	end
 
-	local target = msg:getByte() -- 0 -> shrine / 1 -> tibia panel
+	if msg:getUnreadBytes() ~= 2 then return false end
+	local target = msg:getByte()
+	if target > 1 or msg:getByte() ~= 0 then return false end
+	local shrine = DailyReward.shrines[playerId]
+	DailyReward.shrines[playerId] = nil
+	if target == 0 then
+		local pos = self:getPosition()
+		if not shrine or shrine.guid ~= self:getGuid() or shrine.expires < os.time()
+			or pos.z ~= shrine.pos.z or pos:getDistance(shrine.pos) > 1
+			or not Tile(shrine.pos) or not Tile(shrine.pos):getItemById(shrine.id) then
+			self:sendError("Open a nearby reward shrine first.")
+			return false
+		end
+	end
 	local usesToken = not DailyReward.isShrine(target)
 	if usesToken and self:getCollectionTokens() < 1 then
 		self:sendError("You do not have enough collection tokens to proceed.")
@@ -448,167 +332,27 @@ function Player.selectDailyReward(self, msg)
 
 	local dailyRewardMessage = false
 
-	-- Items as reward
-	if dailyTable.type == DAILY_REWARD_TYPE_ITEM then
-		local items = {}
-		local possibleItems = DailyRewardItems[self:getVocation():getBaseId()] or DailyRewardItems[0]
-		if dailyTable.items then
-			possibleItems = dailyTable.items
-		end
-
-		-- Creating items table
-		local allowedItems = {}
-		for _, possibleItemId in ipairs(possibleItems) do
-			allowedItems[possibleItemId] = true
-		end
-
-		-- Only entries with a positive count are picks; duplicates are merged
-		local columnsPicked = msg:getByte()
-		local pickedIndex = {}
-		local totalCounter = 0
-		for _ = 1, columnsPicked do
-			local itemId = msg:getU16()
-			local count = msg:getByte()
-			if count > 0 then
-				if not allowedItems[itemId] then
-					logger.warn("Player {} tried to pick invalid daily reward item {}", self:getName(), itemId)
-					self:sendError("Invalid reward selection.")
-					return false
-				end
-				local entry = pickedIndex[itemId]
-				if not entry then
-					entry = { itemId = itemId, count = 0 }
-					pickedIndex[itemId] = entry
-					items[#items + 1] = entry
-				end
-				entry.count = entry.count + count
-				totalCounter = totalCounter + count
-			end
-		end
-
-		if totalCounter == 0 then
-			self:sendError("You must select at least one reward item.")
-			return false
-		end
-		if totalCounter > rewardCount then
-			logger.warn("Player {} tried to pick {} daily reward items, limit is {}", self:getName(), totalCounter, rewardCount)
-			self:sendError(string.format("You can select at most %d reward items.", rewardCount))
-			return false
-		end
-
+	if dailyTable.type == 1 then
 		local inbox = self:getStoreInbox()
-		if not inbox then
-			self:sendError("You do not have enough space in your store inbox.")
+		local scroll = inbox and inbox:getSize() < inbox:getCapacity() and inbox:addItem(25718, 1)
+		if not scroll then
+			self:sendError("Please make room in your store inbox.")
 			return false
 		end
-
-		local descriptionParts = {}
-		local batchUpdate = BatchUpdate(self)
-		batchUpdate:add(inbox)
-		local originalItems = {}
-		for _, item in ipairs(inbox:getItems()) do
-			originalItems[#originalItems + 1] = { item = item, count = item:getCount() }
-		end
-
-		local deliveryFailed = false
-		local failedItemId
-		local function addRewardItem(itemId, count)
-			local inboxItem = inbox:addItem(itemId, count)
-			if not inboxItem then
-				deliveryFailed = true
-				failedItemId = itemId
-				return
-			end
-
-			inboxItem:setAttribute(ITEM_ATTRIBUTE_STORE, systemTime())
-		end
-
-		for _, v in ipairs(items) do
-			if dailyTable.itemCharges then
-				-- Charged items do not stack: one item per picked unit, each with the configured charges
-				for _ = 1, v.count do
-					addRewardItem(v.itemId, dailyTable.itemCharges)
-					if deliveryFailed then
-						break
-					end
-				end
-			else
-				local itemType = ItemType(v.itemId)
-				if itemType:isStackable() then
-					local stackSize = itemType:getStackSize()
-					for count = 1, v.count, stackSize do
-						addRewardItem(v.itemId, math.min(stackSize, v.count - count + 1))
-						if deliveryFailed then
-							break
-						end
-					end
-				else
-					for _ = 1, v.count do
-						-- Zero preserves the item's default charges instead of treating the quantity as charges.
-						addRewardItem(v.itemId, 0)
-						if deliveryFailed then
-							break
-						end
-					end
-				end
-			end
-			if deliveryFailed then
-				break
-			end
-			descriptionParts[#descriptionParts + 1] = v.count .. "x " .. ItemType(v.itemId):getName()
-		end
-
-		if deliveryFailed then
-			for _, item in ipairs(inbox:getItems()) do
-				local originalCount
-				for _, original in ipairs(originalItems) do
-					if item == original.item then
-						originalCount = original.count
-						break
-					end
-				end
-
-				local removeCount
-				if originalCount then
-					if ItemType(item:getId()):isStackable() then
-						removeCount = item:getCount() - originalCount
-					end
-				else
-					removeCount = -1
-				end
-
-				if removeCount and (removeCount == -1 or removeCount > 0) and not item:remove(removeCount) then
-					logger.error("Failed to roll back daily reward item {} for player {}", item:getId(), self:getName())
-				end
-			end
-			batchUpdate:delete()
-			logger.warn("Could not deliver daily reward item {} to player {}", failedItemId, self:getName())
-			self:sendError("Something went wrong and we could not deliver your daily reward.")
-			return false
-		end
-
-		for _, original in ipairs(originalItems) do
-			if original.item:getCount() > original.count then
-				original.item:setAttribute(ITEM_ATTRIBUTE_STORE, systemTime())
-			end
-		end
-
-		batchUpdate:delete()
-		dailyRewardMessage = "Picked items: " .. table.concat(descriptionParts, ", ") .. "."
-	elseif dailyTable.type == DAILY_REWARD_TYPE_XP_BOOST then
-		local rewardCountReviewed = rewardCount
-		local xpBoostLeftMinutes = self:kv():get("daily-reward-xp-boost") or 0
-		if xpBoostLeftMinutes > 0 then
-			rewardCountReviewed = rewardCountReviewed - xpBoostLeftMinutes
-		end
-
-		self:setXpBoostTime(self:getXpBoostTime() + (rewardCountReviewed * 60))
-		self:kv():set("daily-reward-xp-boost", rewardCount)
-		self:setXpBoostPercent(50)
-		dailyRewardMessage = "Picked reward: XP Bonus for " .. rewardCount .. " minutes."
-	elseif dailyTable.type == DAILY_REWARD_TYPE_PREY_REROLL then
+		scroll:setAttribute(ITEM_ATTRIBUTE_STORE, systemTime())
+		scroll:setCustomAttribute("reward-expiry", os.time() + 7 * 86400)
+		dailyRewardMessage = "Temporary temple scroll."
+	elseif dailyTable.type == 2 then
 		self:addPreyCards(rewardCount)
-		dailyRewardMessage = "Picked reward: " .. rewardCount .. "x Prey bonus reroll(s)."
+		dailyRewardMessage = rewardCount .. " Prey Wildcards."
+	elseif dailyTable.type == 3 then
+		self:kv():set("reward-minutes", 30)
+		self:kv():set("reward-percent", rewardCount)
+		dailyRewardMessage = rewardCount .. "% XP boost for 30 minutes."
+	elseif dailyTable.type == 4 then
+		local balance = (self:kv():get("cosmetic-tokens") or 0) + rewardCount
+		self:kv():set("cosmetic-tokens", balance)
+		dailyRewardMessage = rewardCount .. " Cosmetic Tokens."
 	end
 
 	if dailyRewardMessage and usesToken then
@@ -616,6 +360,12 @@ function Player.selectDailyReward(self, msg)
 	end
 
 	if dailyRewardMessage then
+		if Taskboard and Taskboard.isEnabled() and Taskboard.isTaskboardEligible(self) then
+			local state = Taskboard.state.load(self)
+			state.bounty.dailyRerolls = math.min(state.general.doubleReroll and 20 or 10, state.bounty.dailyRerolls + 1)
+			Taskboard.state.save(self, state)
+			Taskboard.wire.sendBalances(self, state)
+		end
 		-- Registering history
 		DailyReward.insertHistory(self:getGuid(), self:getDayStreak(), "Claimed reward no. \z
 			" .. self:getDayStreak() + 1 .. ". " .. dailyRewardMessage)
@@ -668,77 +418,29 @@ function Player.sendRewardHistory(self)
 	msg:sendToPlayer(self)
 end
 
-function Player.readDailyReward(self, msg, currentDay, state)
-	local dailyTable = DailyReward.rewards[currentDay]
-	local type, systemType = dailyTable.type, dailyTable.systemType
-	local rewards = nil
-	local itemsToPick = dailyTable.freeAccount
-	if state == DAILY_REWARD_STATUS_PREMIUM then
-		itemsToPick = dailyTable.premiumAccount
-	end
-
-	if systemType == DAILY_REWARD_SYSTEM_TYPE_ONE then
-		rewards = DailyRewardItems[self:getVocation():getBaseId()] or DailyRewardItems[0]
-		if dailyTable.items then
-			rewards = dailyTable.items
-		end
-	end
-
-	msg:addByte(systemType)
-	if systemType == DAILY_REWARD_SYSTEM_TYPE_ONE then
-		if type == DAILY_REWARD_TYPE_ITEM then
-			msg:addByte(itemsToPick)
-			msg:addByte(#rewards)
-			for i = 1, #rewards do
-				local itemId = rewards[i]
-				local itemType = ItemType(itemId)
-				local itemName = itemType:getArticle() .. " " .. itemType:getName()
-				local itemWeight = itemType:getWeight()
-				msg:addU16(itemId)
-				msg:addString(itemName, "Player.readDailyReward - itemName")
-				msg:addU32(itemWeight)
-			end
-		end
-	elseif systemType == DAILY_REWARD_SYSTEM_TYPE_TWO then
-		if type == DAILY_REWARD_TYPE_STORAGE then
-			-- msg:addByte(#rewards.things)
-			-- for i = 1, #rewards.things do
-			-- msg:addByte(DAILY_REWARD_SYSTEM_TYPE_OTHER) -- type
-			-- msg:addU16(rewards.things[i].id * 100)
-			-- msg:addString(rewards.things[i].name, "Player.readDailyReward - rewards.things[i].name")
-			-- msg:addByte(rewards.things[i].quantity)
-			-- end
-		elseif type == DAILY_REWARD_TYPE_PREY_REROLL then
-			msg:addByte(DAILY_REWARD_SYSTEM_SKIP)
-			msg:addByte(DAILY_REWARD_SYSTEM_TYPE_PREY_REROLL)
-			msg:addByte(itemsToPick)
-		elseif type == DAILY_REWARD_TYPE_XP_BOOST then
-			msg:addByte(DAILY_REWARD_SYSTEM_SKIP)
-			msg:addByte(DAILY_REWARD_SYSTEM_TYPE_XP_BOOST)
-			msg:addU16(itemsToPick)
-		end
-	end
-end
-
 function Player.sendDailyReward(self)
-	if self:getClient().version < 1200 then
-		return true
-	end
-
+	if self:getClient().version < 1200 then return end
 	local msg = NetworkMessage()
 	msg:addByte(ServerPackets.DailyRewardBasic)
-	msg:addByte(DAILY_REWARD_COUNT)
-	for currentDay = 1, DAILY_REWARD_COUNT do
-		self:readDailyReward(msg, currentDay, DAILY_REWARD_STATUS_FREE) -- Free rewards
-		self:readDailyReward(msg, currentDay, DAILY_REWARD_STATUS_PREMIUM) -- Premium rewards
+	msg:addByte(#DailyReward.rewards)
+	for _, reward in ipairs(DailyReward.rewards) do
+		for _, amount in ipairs({ reward.freeAccount, reward.premiumAccount }) do
+			msg:addByte(1)
+			msg:addByte(reward.type)
+			if reward.type == 1 then
+				msg:addU16(25718)
+				msg:addString(ItemType(25718):getName())
+			end
+			if reward.type == 3 then
+				msg:addU16(30)
+				msg:addU16(amount)
+			else
+				msg:addByte(amount)
+			end
+		end
 	end
-	-- Resting area bonuses
-	local maxBonus = 7
-	msg:addByte(maxBonus - 1)
-	for i = 2, maxBonus do
-		msg:addString(DailyReward.strikeBonuses[i].text, "Player.sendDailyReward - DailyReward.strikeBonuses[i].text")
-		msg:addByte(i)
-	end
-	msg:addByte(1) -- Unknown
+	msg:addByte(#DailyReward.rewards)
+	for day = 1, #DailyReward.rewards do msg:addU32(day) end
+	msg:addU16(0) -- reserved Winter reward trailer
 	msg:sendToPlayer(self)
 end

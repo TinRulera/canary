@@ -7468,7 +7468,7 @@ void Game::playerShowQuestLine(uint32_t playerId, uint16_t questId) {
 	g_callbacks().executeCallback(EventCallback_t::playerOnRequestQuestLine, player, questId);
 }
 
-void Game::playerSay(uint32_t playerId, uint16_t channelId, SpeakClasses type, const std::string &receiver, const std::string &text) {
+void Game::playerSay(uint32_t playerId, uint16_t channelId, SpeakClasses type, const std::string &receiver, const std::string &text, Direction castDirection) {
 	const auto &player = getPlayerByID(playerId);
 	if (!player) {
 		return;
@@ -7477,7 +7477,7 @@ void Game::playerSay(uint32_t playerId, uint16_t channelId, SpeakClasses type, c
 	player->resetLoginProtection();
 	player->resetIdleTime();
 
-	if (playerSaySpell(player, type, text)) {
+	if (playerSaySpell(player, type, text, castDirection)) {
 		return;
 	}
 
@@ -7534,14 +7534,14 @@ void Game::playerSay(uint32_t playerId, uint16_t channelId, SpeakClasses type, c
 	}
 }
 
-bool Game::playerSaySpell(const std::shared_ptr<Player> &player, SpeakClasses type, const std::string &text) {
+bool Game::playerSaySpell(const std::shared_ptr<Player> &player, SpeakClasses type, const std::string &text, Direction castDirection) {
 	std::string words = text;
 	TalkActionResult_t result = g_talkActions().checkPlayerCanSayTalkAction(player, type, words);
 	if (result == TALKACTION_BREAK) {
 		return true;
 	}
 
-	result = g_spells().playerSaySpell(player, words);
+	result = g_spells().playerSaySpell(player, words, castDirection);
 	if (result == TALKACTION_BREAK) {
 		if (!g_configManager().getBoolean(PUSH_WHEN_ATTACKING)) {
 			player->cancelPush();
@@ -11645,30 +11645,39 @@ void Game::playerWheelGemAction(uint32_t playerId, NetworkMessage &msg) {
 		return;
 	}
 
-	const auto action = msg.getByte();
-	const auto param = msg.getByte();
-	uint8_t pos = 0;
-
-	switch (static_cast<WheelGemAction_t>(action)) {
+	if (!player->wheel().canEditGems() || !msg.canRead(1)) {
+		return;
+	}
+	const auto action = static_cast<WheelGemAction_t>(msg.getByte());
+	const bool wide = action != WheelGemAction_t::Reveal && action != WheelGemAction_t::ImproveGrade;
+	const bool hasPosition = action == WheelGemAction_t::ImproveGrade || action == WheelGemAction_t::RequestReshape || action == WheelGemAction_t::ConfirmReshape;
+	if (!msg.canRead((wide ? 2 : 1) + (hasPosition ? 1 : 0))) {
+		return;
+	}
+	const uint16_t param = wide ? msg.get<uint16_t>() : msg.getByte();
+	const uint8_t pos = hasPosition ? msg.getByte() : 0;
+	if (msg.isOverrun()) {
+		return;
+	}
+	switch (action) {
 		case WheelGemAction_t::Destroy:
 			player->wheel().destroyGem(param);
 			break;
 		case WheelGemAction_t::Reveal:
 			player->wheel().revealGem(static_cast<WheelGemQuality_t>(param));
 			break;
-		case WheelGemAction_t::SwitchDomain:
-			player->wheel().switchGemDomain(param);
+		case WheelGemAction_t::RequestReshape:
+		case WheelGemAction_t::ConfirmReshape:
+			player->wheel().reshapeGem(param, pos, action == WheelGemAction_t::ConfirmReshape);
 			break;
 		case WheelGemAction_t::ToggleLock:
 			player->wheel().toggleGemLock(param);
 			break;
 		case WheelGemAction_t::ImproveGrade:
-			pos = msg.getByte();
 			player->wheel().improveGemGrade(static_cast<WheelFragmentType_t>(param), pos);
 			break;
 		default:
-			g_logger().error("[{}] player {} is trying to do invalid action {} on wheel", __FUNCTION__, player->getName(), action);
-			break;
+			return;
 	}
 	player->updateUIExhausted();
 }
