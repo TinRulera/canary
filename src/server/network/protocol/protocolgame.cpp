@@ -8611,7 +8611,7 @@ void ProtocolGame::sendFightModes() {
 	if (hasProtocolFeature(protocolProfile, ProtocolFeature::TacticsWithoutFightMode)) {
 		msg.addByte(player->chaseMode);
 		msg.addByte(player->secureMode);
-		msg.addByte(PVP_MODE_DOVE);
+		msg.addByte(ExpertPvp::isEnabled() ? player->getPvpMode() : PVP_MODE_DOVE);
 	} else {
 		msg.addByte(player->fightMode);
 		msg.addByte(player->chaseMode);

@@ -667,6 +667,14 @@ return function(api)
 		return changed
 	end
 
+	local function weeklyTarget(state, raceId)
+		if not state or not state.general.weeklyTalisman or state.weekly.selectionPending then return false end
+		for _, hunt in ipairs(state.weekly.kills) do
+			if hunt.raceId == raceId and hunt.current < hunt.required then return true end
+		end
+		return false
+	end
+
 	function rules.onMonsterKilled(player, raceId, monster)
 		if not api.isEnabled() or not player or tonumber(raceId) == nil or not api.isTaskboardEligible(player) then
 			return
@@ -679,7 +687,8 @@ return function(api)
 			local checked, unlocked = pcall(player.isMonsterBestiaryUnlocked, player, tonumber(raceId))
 			bestiaryUnlocked = checked and unlocked == true
 		end
-		if not bestiaryUnlocked and activeTask and activeTask.state == api.taskState.selected and activeTask.raceId == tonumber(raceId) and hasEquippedTalisman(player) and type(player.addBestiaryKill) == "function" then
+		local bountyTarget = activeTask and activeTask.state == api.taskState.selected and activeTask.raceId == tonumber(raceId)
+		if not bestiaryUnlocked and (bountyTarget or weeklyTarget(state, tonumber(raceId))) and hasEquippedTalisman(player) and type(player.addBestiaryKill) == "function" then
 			local chance = talismanDoubleBestiaryChance(state.upgrades.doubleBestiary)
 			if chance > 0 and math.random(1, 100) <= chance then
 				local entry = api.catalog.get(raceId)
@@ -1241,11 +1250,7 @@ return function(api)
 		local monsterType = type(monster.getType) == "function" and monster:getType() or monster
 		local raceId = monsterType and type(monsterType.raceId) == "function" and monsterType:raceId() or monster.raceId
 		local task, state = activeBountyTask(player, raceId)
-		if not task and state and state.general.weeklyTalisman then
-			for _, hunt in ipairs(state.weekly.kills) do
-				if hunt.raceId == raceId and hunt.current < hunt.required then return talismanPercent(state.upgrades.moreLoot) / 100 end
-			end
-		end
+		if not task and weeklyTarget(state, raceId) then return talismanPercent(state.upgrades.moreLoot) / 100 end
 		if not task then
 			return takeFinalLootBonus(player, monster, raceId)
 		end
@@ -1260,11 +1265,7 @@ return function(api)
 		local monsterType = target:getType()
 		local raceId = monsterType and type(monsterType.raceId) == "function" and monsterType:raceId() or 0
 		local task, state = activeBountyTask(player, raceId)
-		if not task and state and state.general.weeklyTalisman then
-			for _, hunt in ipairs(state.weekly.kills) do
-				if hunt.raceId == raceId and hunt.current < hunt.required then return state.upgrades end
-			end
-		end
+		if not task and weeklyTarget(state, raceId) then return state.upgrades end
 		if not task then
 			return nil
 		end

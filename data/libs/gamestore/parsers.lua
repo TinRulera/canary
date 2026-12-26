@@ -248,7 +248,10 @@ local function parseBuyStoreOffer(playerId, msg)
 	local id = msg:getU32()
 	local offer = GameStore.getOfferById(id)
 	if not player then return false end
-	local currency = player:getClient().version >= 1540 and msg:getByte() or 0
+	local client = player:getClient()
+	local winter = (client.buildVersion or client.version) >= 1540
+	if winter and msg:getUnreadBytes() < 2 then return false end
+	local currency = winter and msg:getByte() or 0
 	local productType = msg:getByte()
 	if currency ~= 0 and currency ~= 1 then return false end
 	local configuredString

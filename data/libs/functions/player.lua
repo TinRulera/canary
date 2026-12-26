@@ -677,7 +677,7 @@ end
 
 function Player.getActiveDailyRewardBonusesName(self)
 	local msg = ""
-	local streakLevel = self:getStreakLevel()
+	local streakLevel = self:isPremium() and DAILY_REWARD_SOUL_REGENERATION or DAILY_REWARD_MP_REGENERATION
 	if streakLevel >= 2 then
 		if streakLevel > 7 then
 			streakLevel = 7
@@ -695,7 +695,7 @@ end
 
 function Player.getDailyRewardBonusesCount(self)
 	local count = 1
-	local streakLevel = self:getStreakLevel()
+	local streakLevel = self:isPremium() and DAILY_REWARD_SOUL_REGENERATION or DAILY_REWARD_MP_REGENERATION
 	if streakLevel > 2 then
 		if streakLevel > 7 then
 			streakLevel = 7
@@ -710,7 +710,7 @@ function Player.getDailyRewardBonusesCount(self)
 end
 
 function Player.isBonusActiveById(self, bonusId)
-	local streakLevel = self:getStreakLevel()
+	local streakLevel = self:isPremium() and DAILY_REWARD_SOUL_REGENERATION or DAILY_REWARD_MP_REGENERATION
 	local bonus = "locked"
 	if streakLevel > 2 then
 		if streakLevel > 7 then
@@ -724,7 +724,7 @@ function Player.isBonusActiveById(self, bonusId)
 end
 
 function Player.loadDailyRewardBonuses(self)
-	local streakLevel = self:getStreakLevel()
+	local streakLevel = self:isPremium() and DAILY_REWARD_SOUL_REGENERATION or DAILY_REWARD_MP_REGENERATION
 	-- Stamina regeneration
 	if streakLevel >= DAILY_REWARD_STAMINA_REGENERATION then
 		local staminaEvent = DailyRewardBonus.Stamina[self:getId()]

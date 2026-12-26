@@ -124,6 +124,9 @@ public:
 		return version;
 	}
 
+	[[nodiscard]] int32_t getClientBuildVersion() const {
+		return clientVersion;
+	}
 	[[nodiscard]] const std::string &getClientVersionString() const {
 		return clientVersionString;
 	}

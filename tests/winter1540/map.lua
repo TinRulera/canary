@@ -18,4 +18,4 @@ mapName = "otservbr"
 dofile(file)
 assert(not areas[6])
 for z = 7, 10 do assert(areas[z]) end
-print("OK: Red Gullet floors registered only for world")
+print("OK: Red Gullet floors registered only for otservbr")

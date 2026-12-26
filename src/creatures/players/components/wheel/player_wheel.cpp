@@ -1198,7 +1198,9 @@ void PlayerWheel::revealGem(WheelGemQuality_t quality) {
 	});
 
 	if (m_player.client) {
-		m_player.client->sendGemAtelierGemRevealed(getGemIndex(revealedGemUuid));
+		if (const auto index = getGemIndex(revealedGemUuid); index != 0xFFFF) {
+			m_player.client->sendGemAtelierGemRevealed(index);
+		}
 	}
 
 	sendOpenWheelWindow(m_player.getID());

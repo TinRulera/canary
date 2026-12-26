@@ -310,7 +310,7 @@ return function(api)
 
 	function api.winter(player)
 		local client = player and player.getClient and player:getClient()
-		return (tonumber(client and client.version) or 0) >= 1540
+		return (tonumber(client and (client.buildVersion or client.version)) or 0) >= 1540
 	end
 
 	function api.eliteReward(state, task)
@@ -475,13 +475,13 @@ return function(api)
 			end
 		end
 
-		local numericVersion = math.floor(api.toFiniteNumber(client and client.version, 0))
+		local numericVersion = math.floor(api.toFiniteNumber(client and (client.buildVersion or client.version), 0))
 		return numericVersion >= 1521
 	end
 
 	function api.supportsOfficialTaskboard(player)
 		local client = player and player:getClient()
-		local numericVersion = tonumber(client and client.version) or 0
+		local numericVersion = tonumber(client and (client.buildVersion or client.version)) or 0
 		if numericVersion >= 1520 then
 			return true
 		end
