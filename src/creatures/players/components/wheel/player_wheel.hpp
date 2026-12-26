@@ -166,6 +166,7 @@ public:
 	 */
 	uint16_t getWheelPoints(bool includeExtraPoints = true) const;
 	uint16_t getExtraPoints() const;
+	uint16_t getTaskPromotionPoints() const;
 	uint8_t getMaxPointsPerSlot(WheelSlots_t slot) const;
 	uint16_t getUnusedPoints() const;
 
@@ -468,10 +469,12 @@ public:
 	uint16_t getGemIndex(const std::string &uuid) const;
 	void revealGem(WheelGemQuality_t quality);
 	void destroyGem(uint16_t index);
-	void switchGemDomain(uint16_t index);
+	void sendSpellDataModifications() const;
+	bool canEditGems() const;
+	void reshapeGem(uint16_t index, uint8_t slot, bool confirm);
 	void toggleGemLock(uint16_t index);
-	void setActiveGem(WheelGemAffinity_t affinity, uint16_t index);
-	void removeActiveGem(WheelGemAffinity_t affinity);
+	uint8_t unlockedVessels() const;
+	bool isEquipped(const std::string &uuid) const;
 	void addRevelationBonus(WheelGemAffinity_t affinity, uint16_t points);
 	void resetRevelationBonus();
 	void addSpellBonus(const std::string &spellName, const WheelSpells::Bonus &bonus);
@@ -520,7 +523,9 @@ private:
 
 	std::vector<PromotionScroll> m_unlockedScrolls;
 
-	std::array<PlayerWheelGem, 4> m_activeGems;
+	std::array<PlayerWheelGem, 8> m_activeGems {};
+	PlayerWheelGem m_reshapeOffer {};
+	uint8_t m_reshapeSlot = 0;
 	std::vector<PlayerWheelGem> m_revealedGems;
 	std::vector<PlayerWheelGem> m_destroyedGems;
 };

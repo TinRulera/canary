@@ -201,7 +201,32 @@ return function(api)
 		return task, state
 	end
 
-	local function randomTaskKind()
+	function rules.eliteTarget(player, monster)
+		if not api.winter(player) or not monster.getType then return false end
+		local kind = monster:getType()
+		if not kind then return false end
+		local task, state = activeBountyTask(player, kind:raceId())
+		return task and state.general.elite
+	end
+
+	local function skipped(player, state, chosen)
+		if not api.winter(player) then return end
+		local skips = player:kv():scoped("bounty-skips")
+		for _, task in ipairs(state.bounty.tasks) do
+			local key = tostring(task.raceId)
+			skips:set(key, task == chosen and 0 or math.min(20, (skips:get(key) or 0) + 1))
+		end
+	end
+
+	local function randomTaskKind(player, race)
+		if api.winter(player) then
+			local pity = math.min(20, player:kv():scoped("bounty-skips"):get(tostring(race)) or 0)
+			local roll = math.random(1, 1000)
+			if roll <= pity * 5 then return api.taskKind.platinum end
+			if roll <= 20 + pity * 10 then return api.taskKind.gold end
+			if roll <= 100 + pity * 15 then return api.taskKind.silver end
+			return api.taskKind.normal
+		end
 		local goldChance = percentage(api.config.bounty.goldTaskChance)
 		local silverChance = percentage(api.config.bounty.silverTaskChance, 100 - goldChance)
 		local roll = math.random(1, 100)
@@ -317,18 +342,20 @@ return function(api)
 	function rules.generateBounty(player, state)
 		local difficulty = api.normalizeDifficulty(state.bounty.difficulty, api.getDifficultyForLevel(playerLevel(player)))
 		state.bounty.difficulty = difficulty
+		state.general.activeDifficulty = difficulty
+		state.general.elite = state.general.nextElite == true
 		local settings = difficultySettings(difficulty)
 		local selected = selectBountyEntries(state, difficulty, api.config.bounty.slotCount)
 		state.bounty.tasks = {}
 		for _, entry in ipairs(selected) do
-			local kind = randomTaskKind()
-			local multiplier = taskMultiplier(kind)
+			local kind = randomTaskKind(player, entry.raceId)
+			local multiplier = kind == api.taskKind.platinum and 8 or taskMultiplier(kind)
 			local required = randomBetween(settings.minimumKills, settings.maximumKills)
 			table.insert(state.bounty.tasks, {
 				raceId = entry.raceId,
 				required = required,
 				experience = api.clampU32(math.floor(settings.experienceFactor * required) * multiplier),
-				bountyPoints = api.clampByte(settings.points * multiplier),
+				bountyPoints = api.clampU16(settings.points * multiplier),
 				current = 0,
 				state = api.taskState.notSelected,
 				marker = kind,
@@ -684,12 +711,13 @@ return function(api)
 		end
 	end
 
-	function rules.selectBounty(state, clientIndex)
+	function rules.selectBounty(state, clientIndex, player)
 		local index = (tonumber(clientIndex) or -1) + 1
 		local task = state.bounty.tasks[index]
 		if not task or task.state ~= api.taskState.notSelected then
 			return false
 		end
+		skipped(player, state, task)
 		task.state = api.taskState.selected
 		state.bounty.tasks = { task }
 		return true
@@ -700,9 +728,17 @@ return function(api)
 		if not task or task.state ~= api.taskState.completed then
 			return false
 		end
-		addExperience(player, state, task.experience)
+		local extra = api.eliteReward(state, task)
+		if extra > 0 then
+			state.general.elitePoints = api.clampU32((state.general.elitePoints or 0) + extra)
+			if player:isPremium() then
+				local dust = math.min(extra, player:getForgeDustLevel() - player:getForgeDusts())
+				if dust > 0 then player:addForgeDusts(dust) end
+			end
+		end
+		addExperience(player, state, task.experience * (state.general.elite and 2 or 1))
 		state.general.bountyPoints = math.max(0, (state.general.bountyPoints or 0) + task.bountyPoints)
-		state.bounty.dailyRerolls = math.min(api.config.bounty.maxDailyRerolls, (state.bounty.dailyRerolls or 0) + 1)
+		state.bounty.dailyRerolls = math.min((state.general.doubleReroll and 20 or api.config.bounty.maxDailyRerolls), (state.bounty.dailyRerolls or 0) + 1)
 		rules.generateBounty(player, state)
 		return true
 	end
@@ -717,13 +753,14 @@ return function(api)
 				return false
 			end
 		end
+		skipped(player, state)
 		state.bounty.dailyRerolls = state.bounty.dailyRerolls - 1
 		rules.generateBounty(player, state)
 		return true
 	end
 
 	function rules.getRerollState(state)
-		if state.bounty.dailyRerolls >= api.config.bounty.maxDailyRerolls then
+		if state.bounty.dailyRerolls >= (state.general.doubleReroll and 20 or api.config.bounty.maxDailyRerolls) then
 			return api.rerollState.limitReached
 		end
 		if os.time() - (state.bounty.lastRerollClaim or 0) < api.config.bounty.rerollCooldownSeconds then
@@ -736,16 +773,17 @@ return function(api)
 		if rules.getRerollState(state) ~= api.rerollState.available then
 			return false
 		end
-		state.bounty.dailyRerolls = math.min(api.config.bounty.maxDailyRerolls, (state.bounty.dailyRerolls or 0) + 1)
+		state.bounty.dailyRerolls = math.min((state.general.doubleReroll and 20 or api.config.bounty.maxDailyRerolls), (state.bounty.dailyRerolls or 0) + 1)
 		state.bounty.lastRerollClaim = os.time()
 		return true
 	end
 
-	function rules.chooseBountyDifficulty(player, state, difficulty)
+	function rules.chooseBountyDifficulty(player, state, difficulty, elite)
 		difficulty = api.normalizeDifficulty(difficulty, -1)
 		if difficulty < api.difficulty.beginner or difficulty > api.getDifficultyForLevel(playerLevel(player)) then
 			return false
 		end
+		state.general.nextElite = elite == true
 		state.bounty.difficulty = difficulty
 		local currentTask = state.bounty.tasks[1]
 		if currentTask and currentTask.state ~= api.taskState.notSelected then
@@ -1148,6 +1186,17 @@ return function(api)
 		local index = tonumber(clientIndex) or -1
 		local offers = api.config.shopOffers or {}
 		local offerCount = api.getShopOfferCount()
+		if index > offerCount and api.winter(player) then
+			local slot = index - offerCount - 1
+			local cost = api.elitePrice(state, slot)
+			local g = state.general
+			if cost == 0 or (g.elitePoints or 0) < cost then return false end
+			g.elitePoints = g.elitePoints - cost
+			if slot == 0 then g.elitePromotion = (g.elitePromotion or 0) + 1
+			elseif slot == 1 then g.weeklyTalisman = true
+			else g.doubleReroll = true end
+			return true
+		end
 		if index == offerCount then
 			state.wheel.multiplier = api.normalizeWheelMultiplier(state.wheel.multiplier)
 			state.wheel.price = api.getWheelPrice(state.wheel.multiplier)
@@ -1192,6 +1241,11 @@ return function(api)
 		local monsterType = type(monster.getType) == "function" and monster:getType() or monster
 		local raceId = monsterType and type(monsterType.raceId) == "function" and monsterType:raceId() or monster.raceId
 		local task, state = activeBountyTask(player, raceId)
+		if not task and state and state.general.weeklyTalisman then
+			for _, hunt in ipairs(state.weekly.kills) do
+				if hunt.raceId == raceId and hunt.current < hunt.required then return talismanPercent(state.upgrades.moreLoot) / 100 end
+			end
+		end
 		if not task then
 			return takeFinalLootBonus(player, monster, raceId)
 		end
@@ -1206,6 +1260,11 @@ return function(api)
 		local monsterType = target:getType()
 		local raceId = monsterType and type(monsterType.raceId) == "function" and monsterType:raceId() or 0
 		local task, state = activeBountyTask(player, raceId)
+		if not task and state and state.general.weeklyTalisman then
+			for _, hunt in ipairs(state.weekly.kills) do
+				if hunt.raceId == raceId and hunt.current < hunt.required then return state.upgrades end
+			end
+		end
 		if not task then
 			return nil
 		end

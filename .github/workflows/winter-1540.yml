@@ -1,0 +1,13 @@
+name: Canary 15.40 Windows
+on:
+  push:
+    branches: ["1540"]
+  workflow_dispatch:
+permissions:
+  contents: read
+  packages: write
+jobs:
+  windows:
+    uses: ./.github/workflows/reusable-build-windows.yml
+    with:
+      run_canary_smoke: true

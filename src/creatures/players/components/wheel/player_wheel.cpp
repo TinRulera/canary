@@ -15,6 +15,10 @@
 #include "creatures/players/grouping/party.hpp"
 #include "config/configmanager.hpp"
 #include "creatures/combat/condition.hpp"
+#ifndef USE_PRECOMPILED_HEADERS
+	#include <bit>
+	#include <tuple>
+#endif
 #include "creatures/combat/spells.hpp"
 #include "creatures/players/vocations/vocation.hpp"
 #include "enums/player_wheel.hpp"
@@ -1079,16 +1083,31 @@ std::vector<PlayerWheelGem> PlayerWheel::getRevealedGems() const {
 	return unlockedGems;
 }
 
+namespace {
+	// One-based WheelSlots_t in the order of the 15.40 client.
+	constexpr std::array<uint8_t, 8> vesselNodes { 5, 7, 10, 15, 22, 27, 30, 32 };
+	constexpr std::array<uint8_t, 8> vesselQuality { 0, 1, 2, 0, 2, 1, 2, 2 };
+	constexpr std::array<uint8_t, 4> masteryNodes { 9, 17, 20, 28 };
+	constexpr std::array<uint32_t, 3> reshapeGold { 125000, 1000000, 5000000 };
+}
+
+uint8_t PlayerWheel::unlockedVessels() const {
+	return static_cast<uint8_t>(std::ranges::count_if(vesselNodes, [this](uint8_t id) {
+		const auto slot = static_cast<WheelSlots_t>(id);
+		return getPointsBySlotType(slot) == getMaxPointsPerSlot(slot);
+	}));
+}
+
+bool PlayerWheel::isEquipped(const std::string &uuid) const {
+	return std::ranges::any_of(m_activeGems, [&](const auto &gem) { return gem && gem.uuid == uuid; });
+}
+
 std::vector<PlayerWheelGem> PlayerWheel::getActiveGems() const {
 	std::vector<PlayerWheelGem> activeGems;
-	for (const auto &affinity : magic_enum::enum_values<WheelGemAffinity_t>()) {
-		const auto &gem = m_activeGems[static_cast<uint8_t>(affinity)];
-
-		if (!gem) {
-			continue;
+	for (const auto &gem : m_activeGems) {
+		if (gem) {
+			activeGems.emplace_back(gem);
 		}
-
-		activeGems.emplace_back(gem);
 	}
 	return activeGems;
 }
@@ -1130,6 +1149,9 @@ uint64_t PlayerWheel::getGemRevealCost(WheelGemQuality_t quality) {
 }
 
 void PlayerWheel::revealGem(WheelGemQuality_t quality) {
+	if (quality > WheelGemQuality_t::Greater || m_revealedGems.size() >= 0xFFFF) {
+		return;
+	}
 	uint16_t gemId = m_player.getVocation()->getWheelGemId(quality);
 	if (gemId == 0) {
 		g_logger().error("[{}] Failed to get gem id for quality {} and vocation {}", __FUNCTION__, fmt::underlying(quality), m_player.getVocation()->getVocName());
@@ -1182,6 +1204,59 @@ void PlayerWheel::revealGem(WheelGemQuality_t quality) {
 	sendOpenWheelWindow(m_player.getID());
 }
 
+void PlayerWheel::sendSpellDataModifications() const {
+	if (!m_player.client || m_player.client->oldProtocol) {
+		return;
+	}
+
+	// 0x60 replaces the previous snapshot, including when the last gem was removed.
+	std::vector<std::tuple<uint16_t, uint8_t, uint32_t>> entries;
+	const auto owner = m_player.getPlayer();
+	for (const auto id : g_spells().getSpellsByVocation(m_player.getVocationId())) {
+		const auto spell = g_spells().getInstantSpellById(id);
+		if (!spell || !spell->canCast(owner)) {
+			continue;
+		}
+		const auto grade = getSpellUpgrade(spell->getName());
+		const auto boost = [&](WheelSpellBoost_t kind) -> int32_t {
+			return spell->getWheelOfDestinyUpgraded() && grade != WheelSpellGrade_t::NONE ? spell->getWheelOfDestinyBoost(kind, grade) : 0;
+		};
+		const auto emit = [&](uint8_t kind, int32_t delta) {
+			if (delta != 0) {
+				entries.emplace_back(id, kind, static_cast<uint32_t>(delta));
+			}
+		};
+		if (spell->getMana() > 0) {
+			emit(0, static_cast<int32_t>(spell->getManaCost(owner)) - static_cast<int32_t>(spell->getMana()));
+		}
+		const auto augment = spell->calculateAugmentSpellCooldownReduction(owner);
+		const auto base = static_cast<int32_t>(spell->getCooldown());
+		if (base > 0) {
+			const auto reduced = base - boost(WheelSpellBoost_t::COOLDOWN) - getSpellBonus(spell->getName(), WheelSpellBoost_t::COOLDOWN) - augment;
+			emit(1, std::max(base / 2, reduced) - base);
+		}
+		const auto secondary = static_cast<int32_t>(spell->getSecondaryCooldown());
+		const bool reverse = secondary > 0 && spell->getGroupCooldown() > 0 && spell->getSecondaryGroup() < spell->getGroup();
+		if (spell->getGroupCooldown() > 0) {
+			emit(reverse ? 3 : 2, -std::min(static_cast<int32_t>(spell->getGroupCooldown()), boost(WheelSpellBoost_t::GROUP_COOLDOWN)));
+		}
+		if (secondary > 0) {
+			const int32_t focus = spell->getSecondaryGroup() == SPELLGROUP_FOCUS && getInstant("Focus Mastery") ? 2000 : 0;
+			const auto reduction = boost(WheelSpellBoost_t::SECONDARY_GROUP_COOLDOWN) + getSpellBonus(spell->getName(), WheelSpellBoost_t::SECONDARY_GROUP_COOLDOWN) + augment + focus;
+			emit(reverse || !spell->getGroupCooldown() ? 2 : 3, -std::min(secondary, reduction));
+		}
+	}
+	NetworkMessage out;
+	out.addByte(0x60);
+	out.add<uint16_t>(static_cast<uint16_t>(entries.size()));
+	for (const auto &[spellId, mod, value] : entries) {
+		out.add<uint16_t>(spellId);
+		out.addByte(mod);
+		out.add<uint32_t>(value);
+	}
+	m_player.client->writeToOutputBuffer(out);
+}
+
 PlayerWheelGem &PlayerWheel::getGem(uint16_t index) {
 	auto revealedGemsSize = m_revealedGems.size();
 	if (revealedGemsSize <= index) {
@@ -1206,7 +1281,7 @@ uint16_t PlayerWheel::getGemIndex(const std::string &uuid) const {
 		}
 	}
 	g_logger().error("[{}] Failed to find gem with uuid {}", __FUNCTION__, uuid);
-	return 0xFF;
+	return 0xFFFF;
 }
 
 void PlayerWheel::destroyGem(uint16_t index) {
@@ -1215,7 +1290,7 @@ void PlayerWheel::destroyGem(uint16_t index) {
 		return;
 	}
 
-	if (gem.locked) {
+	if (gem.locked || isEquipped(gem.uuid)) {
 		g_logger().error("[{}] Player {} destroyed locked gem with index {}", std::source_location::current().function_name(), m_player.getName(), index);
 		return;
 	}
@@ -1260,20 +1335,8 @@ void PlayerWheel::destroyGem(uint16_t index) {
 	m_destroyedGems.emplace_back(gem);
 	gem.remove(gemsKV());
 
-	bool removedActiveGem = false;
-	for (const auto affinity : magic_enum::enum_values<WheelGemAffinity_t>()) {
-		auto &activeGem = m_activeGems[static_cast<uint8_t>(affinity)];
-		if (activeGem && activeGem.uuid == gem.uuid) {
-			activeGem = emptyGem;
-			gemsKV()->scoped("active")->remove(std::string(magic_enum::enum_name(affinity)));
-			removedActiveGem = true;
-		}
-	}
-
+	m_reshapeOffer = emptyGem;
 	m_revealedGems.erase(m_revealedGems.begin() + index);
-	if (removedActiveGem) {
-		loadPlayerBonusData();
-	}
 
 	const auto totalLesserFragment = m_player.getItemTypeCount(ITEM_LESSER_FRAGMENT) + m_player.getStashItemCount(ITEM_LESSER_FRAGMENT);
 	const auto totalGreaterFragment = m_player.getItemTypeCount(ITEM_GREATER_FRAGMENT) + m_player.getStashItemCount(ITEM_GREATER_FRAGMENT);
@@ -1284,25 +1347,81 @@ void PlayerWheel::destroyGem(uint16_t index) {
 	sendOpenWheelWindow(m_player.getID());
 }
 
-void PlayerWheel::switchGemDomain(uint16_t index) {
+bool PlayerWheel::canEditGems() const {
+	return canOpenWheel() && getOptions(m_player.getID()) == 1;
+}
+
+void PlayerWheel::reshapeGem(uint16_t index, uint8_t slot, bool confirm) {
 	auto &gem = getGem(index);
-	if (!gem) {
+	if (!gem || gem.locked || !canEditGems() || slot > 2 || slot > static_cast<uint8_t>(gem.quality)) {
+		return;
+	}
+	if (confirm) {
+		if (!m_reshapeOffer || m_reshapeOffer.uuid != gem.uuid || slot != m_reshapeSlot) {
+			return;
+		}
+		gem = m_reshapeOffer;
+		m_reshapeOffer = emptyGem;
+		for (auto &active : m_activeGems) {
+			if (active.uuid == gem.uuid) {
+				active = gem;
+			}
+		}
+		loadPlayerBonusData();
+		sendOpenWheelWindow(m_player.getID());
 		return;
 	}
 
-	if (gem.locked) {
-		g_logger().error("[{}] Player {} trying to destroy locked gem with index {}", __FUNCTION__, m_player.getName(), index);
+	auto offer = gem;
+	if (slot == 2) {
+		auto choices = m_player.getVocation()->getSupremeGemModifiers();
+		std::erase(choices, gem.supremeModifier);
+		if (choices.empty()) {
+			return;
+		}
+		offer.supremeModifier = choices[uniform_random(0, choices.size() - 1)];
+	} else {
+		auto choices = slot == 0 ? wheelGemBasicSlot1Allowed : wheelGemBasicSlot2Allowed;
+		std::erase(choices, gem.basicModifier1);
+		if (gem.quality >= WheelGemQuality_t::Regular) {
+			std::erase(choices, gem.basicModifier2);
+		}
+		if (choices.empty()) {
+			return;
+		}
+		(slot == 0 ? offer.basicModifier1 : offer.basicModifier2) = choices[uniform_random(0, choices.size() - 1)];
+	}
+
+	const auto fragment = slot == 2 ? ITEM_GREATER_FRAGMENT : ITEM_LESSER_FRAGMENT;
+	const uint8_t quantity = slot + 1;
+	const auto cost = reshapeGold[slot];
+	if (!m_player.hasItemCountById(fragment, quantity, true) || !g_game().removeMoney(m_player.getPlayer(), cost, 0, true)) {
+		m_player.sendCancelMessage("Not enough gold or fragments.");
 		return;
 	}
-	auto goldCost = getGemRotateCost(gem.quality);
-	if (!g_game().removeMoney(m_player.getPlayer(), goldCost, 0, true)) {
-		g_logger().error("[{}] Failed to remove {} gold from player with name {}", __FUNCTION__, goldCost, m_player.getName());
+	if (!m_player.removeItemCountById(fragment, quantity, true)) {
+		m_player.setBankBalance(m_player.getBankBalance() + cost);
 		return;
 	}
 
-	auto gemAffinity = convertWheelGemAffinityToDomain(static_cast<uint8_t>(gem.affinity));
-	gem.affinity = static_cast<WheelGemAffinity_t>(gemAffinity);
-	sendOpenWheelWindow(m_player.getID());
+	// Charge for the roll, never for accepting it. Only the latest paid offer can be used.
+	m_reshapeOffer = offer;
+	m_reshapeSlot = slot;
+	NetworkMessage out;
+	out.addByte(0xC5);
+	out.addByte(1);
+	out.addByte(static_cast<uint8_t>(offer.quality));
+	out.addByte(static_cast<uint8_t>(offer.basicModifier1));
+	if (offer.quality >= WheelGemQuality_t::Regular) {
+		out.addByte(static_cast<uint8_t>(offer.basicModifier2));
+	}
+	if (offer.quality >= WheelGemQuality_t::Greater) {
+		out.addByte(static_cast<uint8_t>(offer.supremeModifier));
+	}
+	m_player.client->writeToOutputBuffer(out);
+	m_player.client->sendResourceBalance(RESOURCE_BANK, m_player.getBankBalance());
+	m_player.client->sendResourceBalance(RESOURCE_INVENTORY_MONEY, m_player.getMoney());
+	m_player.client->sendResourceBalance(slot == 2 ? RESOURCE_GREATER_FRAGMENT : RESOURCE_LESSER_FRAGMENT, m_player.getItemTypeCount(fragment) + m_player.getStashItemCount(fragment));
 }
 
 void PlayerWheel::toggleGemLock(uint16_t index) {
@@ -1310,25 +1429,9 @@ void PlayerWheel::toggleGemLock(uint16_t index) {
 	if (!gem) {
 		return;
 	}
+	m_reshapeOffer = emptyGem;
 	gem.locked = !gem.locked;
 	sendOpenWheelWindow(m_player.getID());
-}
-
-void PlayerWheel::setActiveGem(WheelGemAffinity_t affinity, uint16_t index) {
-	auto &gem = getGem(index);
-	if (!gem) {
-		g_logger().error("[{}] Failed to load gem with index {}", __FUNCTION__, index);
-		return;
-	}
-	if (gem.affinity != affinity) {
-		g_logger().error("[{}] Gem with index {} has affinity {} but trying to set it to {}", __FUNCTION__, index, fmt::underlying(gem.affinity), fmt::underlying(affinity));
-		return;
-	}
-	m_activeGems[static_cast<uint8_t>(affinity)] = gem;
-}
-
-void PlayerWheel::removeActiveGem(WheelGemAffinity_t affinity) {
-	m_activeGems[static_cast<uint8_t>(affinity)] = emptyGem;
 }
 
 void PlayerWheel::addRevelationBonus(WheelGemAffinity_t affinity, uint16_t points) {
@@ -1393,13 +1496,17 @@ int32_t PlayerWheel::getSpellBonus(const std::string &spellName, WheelSpellBoost
 }
 
 void PlayerWheel::addGems(NetworkMessage &msg) const {
-	const auto activeGems = getActiveGems();
-	msg.addByte(activeGems.size());
-	g_logger().debug("[{}] Player {} has {} active gems", __FUNCTION__, m_player.getName(), activeGems.size());
-	for (const auto &gem : activeGems) {
-		auto index = getGemIndex(gem.uuid);
-		g_logger().debug("[{}] Adding active gem: {} with index {}", __FUNCTION__, gem.toString(), index);
-		msg.add<uint16_t>(getGemIndex(gem.uuid));
+	uint8_t mask = 0;
+	for (size_t i = 0; i < m_activeGems.size(); ++i) {
+		if (m_activeGems[i]) {
+			mask |= 0x80 >> i;
+		}
+	}
+	msg.addByte(mask);
+	for (const auto &gem : m_activeGems) {
+		if (gem) {
+			msg.add<uint16_t>(getGemIndex(gem.uuid));
+		}
 	}
 
 	msg.add<uint16_t>(m_revealedGems.size());
@@ -1408,7 +1515,6 @@ void PlayerWheel::addGems(NetworkMessage &msg) const {
 		g_logger().debug("[{}] Adding revealed gem: {}", __FUNCTION__, gem.toString());
 		msg.add<uint16_t>(index++);
 		msg.addByte(gem.locked);
-		msg.addByte(static_cast<uint8_t>(gem.affinity));
 		msg.addByte(static_cast<uint8_t>(gem.quality));
 		msg.addByte(static_cast<uint8_t>(gem.basicModifier1));
 		if (gem.quality >= WheelGemQuality_t::Regular) {
@@ -1560,9 +1666,9 @@ void PlayerWheel::sendOpenWheelWindow(NetworkMessage &msg, uint32_t ownerId) {
 	const auto monkQuestBonus = std::max<int32_t>(0, g_configManager().getNumber(WHEEL_MONK_QUEST_BONUS));
 	const bool hasMonkQuestBonus = hasCompletedMonkQuest() && monkQuestBonus > 0;
 	if (usesOfficialSkillWheelPayload) {
-		// Current clients read a quest flag plus a u16 bonus before the gem lists.
+		// Current clients read a quest flag plus the purchased promotion points before the gem lists.
 		msg.addByte(hasMonkQuestBonus ? 1 : 0); // The Way of the Monk quest bonus
-		msg.add<uint16_t>(hasMonkQuestBonus ? static_cast<uint16_t>(std::min<int32_t>(monkQuestBonus, 0xFFFF)) : 0);
+		msg.add<uint16_t>(getTaskPromotionPoints());
 	} else {
 		msg.addByte(hasMonkQuestBonus ? static_cast<uint8_t>(std::min<int32_t>(monkQuestBonus, 0xFF)) : 0);
 	}
@@ -1645,7 +1751,8 @@ void PlayerWheel::saveSlotPointsOnPressSaveButton(NetworkMessage &msg) {
 
 	Benchmark bm_saveSlot;
 
-	if (!canOpenWheel()) {
+	constexpr auto pointsBytes = magic_enum::enum_count<WheelSlots_t>() * sizeof(uint16_t);
+	if (!canOpenWheel() || !msg.canRead(pointsBytes + 1)) {
 		return;
 	}
 
@@ -1671,11 +1778,25 @@ void PlayerWheel::saveSlotPointsOnPressSaveButton(NetworkMessage &msg) {
 		sortedTable.emplace_back(order, enumToValue(slot), slotPoints);
 	}
 
+	const auto mask = msg.getByte();
+	if (!msg.canRead(std::popcount(mask) * sizeof(uint16_t))) {
+		return;
+	}
+
 	// After iterating over all slots, the vector is sorted according to the slot order.
 	std::ranges::sort(sortedTable, [](const SlotInfo &a, const SlotInfo &b) {
 		return a.order < b.order;
 	});
 
+	const auto previous = m_wheelSlots;
+	const bool editable = canEditGems();
+	for (const auto &data : sortedTable) {
+		if (!editable && data.points < previous[data.slot]) {
+			return;
+		}
+	}
+	// Recheck prerequisites against the submitted layout only.
+	m_wheelSlots.fill(0);
 	int errors = 0;
 	std::vector<SlotInfo> sortedTableRetry;
 
@@ -1698,22 +1819,30 @@ void PlayerWheel::saveSlotPointsOnPressSaveButton(NetworkMessage &msg) {
 		}
 	}
 
-	// If there is still data in the retry vector after the error loop, an error message is sent to the player.
 	if (!sortedTableRetry.empty()) {
-		m_player.sendTextMessage(MESSAGE_TRADE, "Something went wrong, try relogging and try again");
-		g_logger().error("[parseSaveWheel] Player '{}' tried to select a slot without the valid requirements", m_player.getName());
+		m_wheelSlots = previous;
+		return;
 	}
 
-	// Gem Vessels
-	for (const auto &affinity : magic_enum::enum_values<WheelGemAffinity_t>()) {
-		const bool hasGem = msg.getByte();
-		if (!hasGem) {
-			removeActiveGem(affinity);
-			continue;
+	const auto unlocked = unlockedVessels();
+	decltype(m_activeGems) next {};
+	for (size_t i = 0; i < next.size(); ++i) {
+		if ((mask & (0x80 >> i)) != 0) {
+			const auto id = msg.get<uint16_t>();
+			const auto &gem = getGem(id);
+			if (!gem || i >= unlocked || static_cast<uint8_t>(gem.quality) != vesselQuality[i]
+			    || std::ranges::any_of(next, [&](const auto &other) { return other && other.uuid == gem.uuid; })) {
+				m_wheelSlots = previous;
+				return;
+			}
+			next[i] = gem;
 		}
-		const auto gemIndex = msg.get<uint16_t>();
-		setActiveGem(affinity, gemIndex);
+		if (msg.isOverrun() || (!editable && next[i].uuid != m_activeGems[i].uuid)) {
+			m_wheelSlots = previous;
+			return;
+		}
 	}
+	m_activeGems = next;
 
 	// Player's bonus data is loaded, initialized, registered, and the function logs
 	loadPlayerBonusData();
@@ -1724,40 +1853,43 @@ void PlayerWheel::saveSlotPointsOnPressSaveButton(NetworkMessage &msg) {
 }
 
 void PlayerWheel::loadActiveGems() {
-	for (const auto &affinity : magic_enum::enum_values<WheelGemAffinity_t>()) {
-		std::string key(magic_enum::enum_name(affinity));
-		auto uuidKV = gemsKV()->scoped("active")->get(key);
-		if (!uuidKV.has_value()) {
+	m_activeGems = {};
+	const auto unlocked = unlockedVessels();
+	const auto vessels = gemsKV()->scoped("vessels");
+	const bool legacy = !vessels->get("version").has_value();
+	const auto source = legacy ? gemsKV()->scoped("active") : vessels;
+	for (size_t i = 0; i < (legacy ? 4 : unlocked); ++i) {
+		const auto key = legacy ? std::string(magic_enum::enum_name(static_cast<WheelGemAffinity_t>(i))) : std::to_string(i);
+		auto value = source->get(key);
+		if (!value) {
 			continue;
 		}
-
-		auto uuid = uuidKV->get<StringType>();
-		if (uuid.empty()) {
+		const auto uuid = value->get<StringType>();
+		const auto it = std::ranges::find(m_revealedGems, uuid, &PlayerWheelGem::uuid);
+		if (it == m_revealedGems.end() || isEquipped(uuid)) {
 			continue;
 		}
-
-		auto it = std::ranges::find_if(m_revealedGems, [&uuid](const auto &gem) {
-			return gem.uuid == uuid;
-		});
-
-		if (it == m_revealedGems.end()) {
-			continue;
+		// Old domain assignments may move to any compatible unlocked vessel.
+		for (size_t j = 0; j < unlocked; ++j) {
+			if ((legacy || i == j) && !m_activeGems[j] && vesselQuality[j] == static_cast<uint8_t>(it->quality)) {
+				m_activeGems[j] = *it;
+				break;
+			}
 		}
-
-		m_activeGems[static_cast<uint8_t>(affinity)] = *it;
 	}
 }
 
 void PlayerWheel::saveActiveGems() const {
-	for (const auto &affinity : magic_enum::enum_values<WheelGemAffinity_t>()) {
-		const std::string key(magic_enum::enum_name(affinity));
-		const auto &gem = m_activeGems[static_cast<uint8_t>(affinity)];
+	const auto vessels = gemsKV()->scoped("vessels");
+	for (size_t i = 0; i < m_activeGems.size(); ++i) {
+		const auto &gem = m_activeGems[i];
 		if (gem) {
-			gemsKV()->scoped("active")->set(key, gem.uuid);
+			vessels->set(std::to_string(i), gem.uuid);
 		} else {
-			gemsKV()->scoped("active")->remove(key);
+			vessels->remove(std::to_string(i));
 		}
 	}
+	vessels->set("version", std::string("1540"));
 }
 
 void PlayerWheel::loadRevealedGems() {
@@ -1954,6 +2086,28 @@ bool PlayerWheel::saveDBPlayerSlotPointsOnLogout() const {
 	return true;
 }
 
+uint16_t PlayerWheel::getTaskPromotionPoints() const {
+	uint16_t totalBonus = 0;
+	const auto taskBoardMultiplier = m_player.kv()->scoped("task-board")->scoped("wheel")->get("multiplier");
+	if (taskBoardMultiplier.has_value()) {
+		const auto configuredMultiplier = taskBoardMultiplier->getNumber();
+		if (std::isfinite(configuredMultiplier)) {
+			// The persisted value is the next purchasable offer, so 51 represents
+			// the terminal state after all 50 Promotion Points were purchased.
+			const auto normalizedMultiplier = std::clamp(configuredMultiplier, 1.0, 51.0);
+			if (normalizedMultiplier > 1.0) {
+				totalBonus += static_cast<uint16_t>(std::floor(normalizedMultiplier) - 1.0);
+			}
+		}
+	}
+
+	const auto elite = m_player.kv()->scoped("task-board")->scoped("general")->get("elitePromotion");
+	if (elite && std::isfinite(elite->getNumber())) {
+		totalBonus += static_cast<uint16_t>(std::clamp(elite->getNumber(), 0.0, 50.0));
+	}
+	return totalBonus;
+}
+
 uint16_t PlayerWheel::getExtraPoints() const {
 	if (m_player.getLevel() < 51) {
 		return 0;
@@ -1968,18 +2122,7 @@ uint16_t PlayerWheel::getExtraPoints() const {
 		totalBonus += extraPoints;
 	}
 
-	const auto taskBoardMultiplier = m_player.kv()->scoped("task-board")->scoped("wheel")->get("multiplier");
-	if (taskBoardMultiplier.has_value()) {
-		const auto configuredMultiplier = taskBoardMultiplier->getNumber();
-		if (std::isfinite(configuredMultiplier)) {
-			// The persisted value is the next purchasable offer, so 51 represents
-			// the terminal state after all 50 Promotion Points were purchased.
-			const auto normalizedMultiplier = std::clamp(configuredMultiplier, 1.0, 51.0);
-			if (normalizedMultiplier > 1.0) {
-				totalBonus += static_cast<uint16_t>(std::floor(normalizedMultiplier) - 1.0);
-			}
-		}
-	}
+	totalBonus += getTaskPromotionPoints();
 
 	if (hasCompletedMonkQuest()) {
 		const auto monkQuestBonus = std::max<int32_t>(0, g_configManager().getNumber(WHEEL_MONK_QUEST_BONUS));
@@ -2456,6 +2599,10 @@ void PlayerWheel::loadPlayerBonusData() {
 
 	// Reset data to prevent stats from accumulating
 	resetPlayerData();
+	// A level loss can close vessels without an explicit preset save.
+	for (size_t i = unlockedVessels(); i < m_activeGems.size(); ++i) {
+		m_activeGems[i] = emptyGem;
+	}
 	// Initialize the relevant IOWheel data in the PlayerWheel
 	loadDedicationAndConvictionPerks();
 	loadRevelationPerks();
@@ -2672,8 +2819,12 @@ void PlayerWheel::addSpellToVector(const std::string &spellName) {
 }
 
 void PlayerWheel::loadRevelationPerks() {
+	const auto vessels = unlockedVessels();
+	m_playerBonusData.stats.damage += vessels;
+	m_playerBonusData.stats.healing += vessels;
 	processActiveGems();
 	applyStageBonuses();
+	sendSpellDataModifications();
 }
 
 void PlayerWheel::resetRevelationState() {
@@ -2695,20 +2846,19 @@ void PlayerWheel::processActiveGems() {
 			continue;
 		}
 
-		auto count = m_playerBonusData.unlockedVesselResonances[static_cast<uint8_t>(affinity)];
-		if (count >= 1) {
+		{
 			uint8_t grade = getGemGrade(WheelFragmentType_t::Lesser, static_cast<uint8_t>(basicModifier1));
 			std::string modifierName(magic_enum::enum_name(basicModifier1));
 			g_logger().debug("[{}] Adding basic modifier 1 {} to player {} from {} gem affinity {}", __FUNCTION__, modifierName, playerName, magic_enum::enum_name(quality), magic_enum::enum_name(affinity));
 			m_modifierContext->addStrategies(basicModifier1, grade);
 		}
-		if (count >= 2 && quality >= WheelGemQuality_t::Regular) {
+		if (quality >= WheelGemQuality_t::Regular) {
 			uint8_t grade = getGemGrade(WheelFragmentType_t::Lesser, static_cast<uint8_t>(basicModifier2));
 			std::string modifierName(magic_enum::enum_name(basicModifier2));
 			g_logger().debug("[{}] Adding basic modifier 2 {} to player {} from {} gem affinity {}", __FUNCTION__, modifierName, playerName, magic_enum::enum_name(quality), magic_enum::enum_name(affinity));
 			m_modifierContext->addStrategies(basicModifier2, grade);
 		}
-		if (count >= 3 && quality >= WheelGemQuality_t::Greater) {
+		if (quality >= WheelGemQuality_t::Greater) {
 			uint8_t grade = getGemGrade(WheelFragmentType_t::Greater, static_cast<uint8_t>(supremeModifier));
 			std::string modifierName(magic_enum::enum_name(supremeModifier));
 			g_logger().debug("[{}] Adding supreme modifier {} to player {} from {} gem affinity {}", __FUNCTION__, modifierName, playerName, magic_enum::enum_name(quality), magic_enum::enum_name(affinity));
@@ -2902,6 +3052,12 @@ WheelStageEnum_t PlayerWheel::getPlayerSliceStage(const std::string &color) cons
 		}
 	}
 
+	if (affinityNumber < masteryNodes.size()) {
+		const auto mastery = static_cast<WheelSlots_t>(masteryNodes[affinityNumber]);
+		if (getPointsBySlotType(mastery) == getMaxPointsPerSlot(mastery)) {
+			totalPoints += 125;
+		}
+	}
 	totalPoints += m_modsMaxGrade;
 
 	if (totalPoints >= static_cast<int>(WheelStagePointsEnum_t::THREE)) {

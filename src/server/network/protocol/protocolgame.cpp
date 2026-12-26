@@ -157,6 +157,9 @@ namespace {
 			case RESOURCE_NPC_TRADE_QUEST_FLAG_CURRENCY:
 			case RESOURCE_UNSPENT_SKILL_POINTS:
 			case RESOURCE_BOUNTY_POINTS:
+			case RESOURCE_BOUNTY_REROLL_TOKENS:
+			case RESOURCE_COSMETIC_TOKENS:
+			case RESOURCE_ELITE_BOUNTY_POINTS:
 			case RESOURCE_SOULSEALS:
 				return true;
 			default:
@@ -2753,9 +2756,11 @@ void ProtocolGame::parseFightModes(NetworkMessage &msg) {
 	if (hasProtocolFeature(protocolProfile, ProtocolFeature::TacticsWithoutFightMode)) {
 		const bool chaseMode = msg.getByte() != 0;
 		const bool secureMode = msg.getByte() != 0;
-		msg.getByte(); // PvP mode
-
-		g_game().playerSetFightModes(player->getID(), FIGHTMODE_ATTACK, chaseMode, secureMode);
+		const auto pvp = ExpertPvp::modeFromClientByte(msg.getByte());
+		if (msg.isOverrun()) {
+			return;
+		}
+		g_game().playerSetFightModes(player->getID(), FIGHTMODE_ATTACK, chaseMode, secureMode, pvp.mode);
 		return;
 	}
 
@@ -4310,6 +4315,16 @@ void ProtocolGame::parseSendResourceBalance(NetworkMessage &msg) {
 	}
 
 	const auto requestedResource = msg.getByte(true);
+	if (!oldProtocol && requestedResource >= RESOURCE_BOUNTY_REROLL_TOKENS && requestedResource <= RESOURCE_ELITE_BOUNTY_POINTS) {
+		const auto root = player->kv();
+		const auto tasks = root->scoped("task-board");
+		const auto entry = requestedResource == RESOURCE_COSMETIC_TOKENS ? root->get("cosmetic-tokens")
+			: requestedResource == RESOURCE_ELITE_BOUNTY_POINTS ? tasks->scoped("general")->get("elitePoints")
+			: tasks->scoped("bounty")->get("daily-rerolls");
+		const auto amount = entry ? entry->getNumber() : 0.0;
+		sendResourceBalance(static_cast<Resource_t>(requestedResource), std::isfinite(amount) ? static_cast<uint32_t>(std::clamp(amount, 0.0, 4294967295.0)) : 0);
+		return;
+	}
 	const bool isBountyPoints = requestedResource == RESOURCE_BOUNTY_POINTS;
 	const bool isSoulseals = requestedResource == RESOURCE_SOULSEALS;
 	if (isBountyPoints || isSoulseals) {
@@ -5891,10 +5906,24 @@ void ProtocolGame::sendBasicData() {
 	}
 
 	if (!oldProtocol) {
-		msg.addByte(player->getVocation()->getMagicShield()); // bool - determine whether magic shield is active or not
+		msg.addByte(player->getVocation()->getMagicShield());
+		std::vector<uint16_t> unlocked;
+		for (const auto &spell : validSpells) {
+			if (spell->canCast(player)) {
+				unlocked.push_back(spell->getSpellId());
+			}
+		}
+		msg.addByte(0x2E);
+		msg.add<uint16_t>(unlocked.size());
+		for (const auto id : unlocked) {
+			msg.add<uint16_t>(id);
+		}
 	}
 
 	writeToOutputBuffer(msg);
+	if (!oldProtocol) {
+		player->wheel().sendSpellDataModifications();
+	}
 }
 
 void ProtocolGame::sendBlessingWindow() {
@@ -6824,6 +6853,10 @@ void ProtocolGame::sendCoinBalance() {
 
 	if (!oldProtocol) {
 		msg.add<uint32_t>(player->coinBalance); // Reserved Auction Coins
+		const auto elite = player->kv()->scoped("task-board")->scoped("general")->get("elitePoints");
+		const auto cosmetic = player->kv()->get("cosmetic-tokens");
+		sendResourceBalance(RESOURCE_ELITE_BOUNTY_POINTS, elite ? static_cast<uint32_t>(std::clamp(elite->getNumber(), 0.0, 4294967295.0)) : 0);
+		sendResourceBalance(RESOURCE_COSMETIC_TOKENS, cosmetic ? static_cast<uint32_t>(std::clamp(cosmetic->getNumber(), 0.0, 4294967295.0)) : 0);
 	}
 
 	writeToOutputBuffer(msg);
@@ -6987,6 +7020,7 @@ void ProtocolGame::sendMarketBrowseOwnOffers(const MarketOfferList &buyOffers, c
 			msg.add<uint64_t>(static_cast<uint64_t>(offer.price));
 		}
 	}
+
 
 	writeToOutputBuffer(msg);
 }
@@ -8226,11 +8260,7 @@ void ProtocolGame::sendRestingStatus(uint8_t protection) {
 	msg.addByte(0xA9);
 	msg.addByte(protection); // 1 / 0
 
-	uint8_t dailyStreak = 0;
-	auto dailyRewardKV = player->kv()->scoped("daily-reward")->get("streak");
-	if (dailyRewardKV && dailyRewardKV.has_value()) {
-		dailyStreak = static_cast<uint8_t>(dailyRewardKV->getNumber());
-	}
+	const uint8_t dailyStreak = player->isPremium() ? DAILY_REWARD_SOUL_REGENERATION : DAILY_REWARD_MP_REGENERATION;
 
 	msg.addByte(dailyStreak < 2 ? 0 : 1);
 	if (dailyStreak < 2) {
@@ -9874,6 +9904,12 @@ void ProtocolGame::AddPlayerStats(NetworkMessage &msg) {
 	if (!oldProtocol) {
 		msg.add<uint32_t>(player->getManaShield()); // remaining mana shield
 		msg.add<uint32_t>(player->getMaxManaShield()); // total mana shield
+		const auto minutes = player->kv()->get("reward-minutes");
+		const auto bonus = player->kv()->get("reward-percent");
+		const auto calendar = player->kv()->get("calendar-xp-percent");
+		msg.add<uint16_t>(minutes && minutes->getNumber() > 0 && bonus ? static_cast<uint16_t>(bonus->getNumber()) : 0);
+		msg.add<uint16_t>(minutes ? static_cast<uint16_t>(minutes->getNumber() * 60) : 0);
+		msg.add<uint16_t>(calendar ? static_cast<uint16_t>(calendar->getNumber()) : 0);
 	}
 }
 
@@ -9927,8 +9963,21 @@ void ProtocolGame::AddPlayerSkills(NetworkMessage &msg) {
 		}
 	}
 
-	// 13.10 List (U8 + U16)
-	msg.addByte(0);
+	std::vector<std::pair<uint8_t, int16_t>> bonuses;
+	if (!oldProtocol) {
+		for (size_t i = 0; i < COMBAT_COUNT; ++i) {
+			const auto type = indexToCombatType(i);
+			const auto level = player->getSpecializedMagicLevel(type);
+			if (level != 0) {
+				bonuses.emplace_back(getCipbiaElement(type), static_cast<int16_t>(level));
+			}
+		}
+	}
+	msg.addByte(static_cast<uint8_t>(bonuses.size()));
+	for (const auto &[element, level] : bonuses) {
+		msg.addByte(element);
+		msg.add<uint16_t>(static_cast<uint16_t>(level));
+	}
 
 	// Used for Imbuement (Feather)
 	msg.add<uint32_t>(player->getCapacity()); // Total Capacity
@@ -11638,47 +11687,15 @@ void ProtocolGame::parseOpenWheel(NetworkMessage &msg) {
 		return;
 	}
 
-	auto ownerId = msg.get<uint32_t>();
+	if (!msg.canRead(sizeof(uint32_t))) {
+		return;
+	}
+	const auto ownerId = msg.get<uint32_t>();
 	g_game().playerOpenWheel(player->getID(), ownerId);
 }
 
 void ProtocolGame::parseWheelGemAction(NetworkMessage &msg) {
 	if (oldProtocol || !g_configManager().getBoolean(TOGGLE_WHEELSYSTEM)) {
-		return;
-	}
-
-	if (hasProtocolFeature(protocolProfile, ProtocolFeature::CurrentPayload)) {
-		if (player->isUIExhausted()) {
-			player->sendCancelMessage(RETURNVALUE_YOUAREEXHAUSTED);
-			return;
-		}
-
-		const auto action = static_cast<WheelGemAction_t>(msg.getByte());
-		switch (action) {
-			case WheelGemAction_t::Destroy:
-				player->wheel().destroyGem(msg.get<uint16_t>());
-				break;
-			case WheelGemAction_t::Reveal:
-				player->wheel().revealGem(static_cast<WheelGemQuality_t>(msg.getByte(true)));
-				break;
-			case WheelGemAction_t::SwitchDomain:
-				player->wheel().switchGemDomain(msg.get<uint16_t>());
-				break;
-			case WheelGemAction_t::ToggleLock:
-				player->wheel().toggleGemLock(msg.get<uint16_t>());
-				break;
-			case WheelGemAction_t::ImproveGrade: {
-				const auto fragmentType = static_cast<WheelFragmentType_t>(msg.getByte(true) != 0 ? 1 : 0);
-				const auto position = msg.getByte(true);
-				player->wheel().improveGemGrade(fragmentType, position);
-				break;
-			}
-			default:
-				g_logger().error("[{}] player {} is trying to do invalid action {} on wheel", __FUNCTION__, player->getName(), fmt::underlying(action));
-				break;
-		}
-
-		player->updateUIExhausted();
 		return;
 	}
 
@@ -11702,6 +11719,7 @@ void ProtocolGame::sendGemAtelierGemRevealed(uint16_t gemIndex) {
 
 	NetworkMessage msg;
 	msg.addByte(0xC5);
+	msg.addByte(0);
 	msg.add<uint16_t>(gemIndex);
 	writeToOutputBuffer(msg);
 }

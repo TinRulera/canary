@@ -25,6 +25,11 @@ return function(api)
 		end
 		local taskPoints = type(player.getTaskHuntingPoints) == "function" and player:getTaskHuntingPoints() or 0
 		api.diagnostics.trace("send", "balances player='{}' bountyPoints={} taskPoints={} soulseals={}", api.diagnostics.playerName(player), state.general.bountyPoints, taskPoints, state.general.soulseals)
+		if api.winter(player) then
+			sendResource(player, 0x58, state.bounty.dailyRerolls, false)
+			sendResource(player, 0x59, player:kv():get("cosmetic-tokens") or 0, false)
+			sendResource(player, 0x5A, state.general.elitePoints or 0, false)
+		end
 		sendResource(player, api.resource.bountyPoints, state.general.bountyPoints, false)
 		sendResource(player, api.resource.taskHuntingPoints, taskPoints, true)
 		sendResource(player, api.resource.soulseals, state.general.soulseals, false)
@@ -72,16 +77,30 @@ return function(api)
 			msg:addU16(api.clampU16(task.raceId))
 			msg:addU16(api.clampU16(task.required))
 			msg:addU32(api.clampU32(task.experience))
-			msg:addByte(api.clampByte(task.bountyPoints))
+			if api.winter(player) then
+				msg:addU32(api.clampU32(task.experience * 2))
+				msg:addU16(api.clampU16(task.bountyPoints))
+			else
+				msg:addByte(api.clampByte(task.bountyPoints))
+			end
 			msg:addU16(api.clampU16(task.current))
 			msg:addByte(api.clampByte(task.state))
 			-- The official record reserves this final byte for the task marker.
 			msg:addByte(api.clampByte(task.marker))
+			if api.winter(player) then
+				local extra = api.eliteReward(state, task)
+				msg:addByte(state.general.elite and 1 or 0)
+				msg:addU16(player:isPremium() and extra or 0)
+				msg:addByte(task.marker == api.taskKind.platinum and 1 or 0)
+				msg:addByte(player:isMonsterBestiaryUnlocked(task.raceId) and 1 or 0)
+				msg:addU16(extra)
+			end
 		end
 
 		msg:addByte(api.clampByte(state.bounty.dailyRerolls))
 		msg:addByte(api.clampByte(api.rules.getRerollState(state)))
 		msg:addByte(api.clampByte(state.bounty.difficulty))
+		if api.winter(player) then msg:addByte(state.general.nextElite and 1 or 0) end
 		local upgradeLevels = {
 			state.upgrades.damage,
 			state.upgrades.lifeLeech,
@@ -104,6 +123,7 @@ return function(api)
 			msg:addU16(api.clampU16(preference.preferredRace))
 			msg:addU16(api.clampU16(preference.unwantedRace))
 		end
+		if api.winter(player) then msg:addByte(state.general.doubleReroll and 20 or 10) end
 		api.diagnostics.trace("send", "window player='{}' opcode=0x{} window={} tasks={} preferences={}", api.diagnostics.playerName(player), api.diagnostics.hexByte(api.packet.serverTaskboard), api.window.bounty, taskCount, preferenceCount)
 		msg:sendToPlayer(player)
 		wire.sendBalances(player, state)
@@ -123,6 +143,7 @@ return function(api)
 			msg:addU16(api.clampU16(task.raceId))
 			msg:addU16(api.clampU16(task.required))
 			msg:addU16(api.clampU16(task.current))
+			if api.winter(player) then msg:addByte(player:isMonsterBestiaryUnlocked(task.raceId) and 1 or 0) end
 		end
 
 		local itemCount = recordCount(state.weekly.items, 0xFF)
@@ -165,7 +186,7 @@ return function(api)
 		sendHeader(msg, api.window.shop)
 		local offers = api.config.shopOffers or {}
 		local offerCount = api.getShopOfferCount()
-		msg:addByte(offerCount + 1)
+		msg:addByte(offerCount + (api.winter(player) and 4 or 1))
 		for index = 1, offerCount do
 			local offer = offers[index]
 			msg:addByte(api.clampByte(offer.kind))
@@ -198,6 +219,15 @@ return function(api)
 			wheelState = api.offerState.notEnoughPoints
 		end
 		msg:addByte(wheelState)
+		if api.winter(player) then
+			for i = 0, 2 do
+				local price = api.elitePrice(state, i)
+				msg:addByte(5 + i)
+				if i == 0 then msg:addU16(state.general.elitePromotion or 0) end
+				msg:addU32(price)
+				msg:addByte(price == 0 and api.offerState.bought or (state.general.elitePoints or 0) >= price and api.offerState.available or api.offerState.notEnoughPoints)
+			end
+		end
 		api.diagnostics.trace("send", "window player='{}' opcode=0x{} window={} offers={} wheelMultiplier={} wheelState={}", api.diagnostics.playerName(player), api.diagnostics.hexByte(api.packet.serverTaskboard), api.window.shop, offerCount + 1, wheelMultiplier, wheelState)
 		msg:sendToPlayer(player)
 		wire.sendBalances(player, state)
