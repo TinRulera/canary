@@ -91,5 +91,4 @@ end
 npcHandler:setMessage(MESSAGE_GREET, "Hello, |PLAYERNAME|. Ask me about the {seal}, {cinders}, my {job}, your {tasks} or {rewards}.")
 npcHandler:setCallback(CALLBACK_MESSAGE_DEFAULT, creatureSayCallback)
 npcHandler:addModule(FocusModule:new(), internalNpcName, true, true, false)
-npcType:addDialogOptions("job", "cinders", "tasks", "rewards", "seal", "bye")
 npcType:register(npcConfig)
