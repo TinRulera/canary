@@ -236,4 +236,7 @@
 	<mount id="234" clientid="1834" name="Leaf Locust" speed="10" premium="no" type="store" />
 	<mount id="235" clientid="1835" name="Pearl Locust" speed="10" premium="no" type="store" />
 	<mount id="236" clientid="1866" name="Gloom Maw" speed="10" premium="yes" type="quest" />
+	<mount id="253" clientid="1985" name="Stylish Ratmobile" speed="10" premium="yes" type="quest" />
+	<mount id="254" clientid="1986" name="Luxury Ratmobile" speed="10" premium="yes" type="quest" />
+	<mount id="255" clientid="1987" name="Prestigious Ratmobile" speed="10" premium="yes" type="quest" />
 </mounts>

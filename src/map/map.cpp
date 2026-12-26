@@ -9,6 +9,10 @@
 
 #include "map/map.hpp"
 
+#ifndef USE_PRECOMPILED_HEADERS
+	#include <tuple>
+#endif
+
 #include "creatures/combat/combat.hpp"
 #include "creatures/combat/condition.hpp"
 #include "creatures/monsters/monster.hpp"
@@ -187,6 +191,20 @@ void Map::loadMap(const std::string &identifier, bool mainMap /*= false*/, bool 
 
 	// Load the map
 	load(identifier, pos);
+
+	// Install the terrain before Lua items, houses and spawn validation. The editor
+	// embedded unrelated XML paths in the overlay, so retain the main map metadata.
+	const auto winterDir = path.parent_path() / "15.40";
+	const auto winterMap = winterDir / "winter.otbm";
+	const bool winter = mainMap && path.filename() == "otservbr.otbm" && std::filesystem::is_regular_file(winterMap);
+	if (winter) {
+		const auto world = std::make_tuple(path, monsterfile, npcfile, housefile, zonesfile, width, height);
+		path = winterMap;
+		IOMap::loadMap(this);
+		std::tie(path, monsterfile, npcfile, housefile, zonesfile, width, height) = world;
+	}
+
+
 	if (mainMap && !g_game().worldLayers().captureBaseMap()) {
 		return;
 	}
@@ -223,6 +241,27 @@ void Map::loadMap(const std::string &identifier, bool mainMap /*= false*/, bool 
 
 	if (loadZones) {
 		IOMap::loadZones(this);
+	}
+
+	// Merge into the normal spawn lists so startup, zone checks and shutdown
+	// use the same lifecycle as the rest of the world.
+	if (winter && loadMonsters) {
+		SpawnsMonster extra;
+		if (!spawnsMonster.isLoaded() || !extra.loadFromXML((winterDir / "winter-monster.xml").string())) {
+			throw IOMapException("Failed to load world and Winter monster spawns");
+		}
+		auto &target = spawnsMonster.getspawnMonsterList();
+		const auto &source = extra.getspawnMonsterList();
+		target.insert(target.end(), source.begin(), source.end());
+	}
+	if (winter && loadNpcs) {
+		SpawnsNpc extra;
+		if (!spawnsNpc.isLoaded() || !extra.loadFromXml((winterDir / "winter-npc.xml").string())) {
+			throw IOMapException("Failed to load world and Winter NPC spawns");
+		}
+		auto &target = spawnsNpc.getSpawnNpcList();
+		const auto &source = extra.getSpawnNpcList();
+		target.insert(target.end(), source.begin(), source.end());
 	}
 
 	// Files need to be cleaned up if custom map is enabled to open, or will try to load main map files

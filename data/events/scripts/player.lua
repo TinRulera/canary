@@ -139,42 +139,21 @@ local function useStaminaXpBoost(player)
 		return false
 	end
 
-	local xpBoostMinutes = player:getXpBoostTime() / 60
-	if xpBoostMinutes == 0 then
-		return
+	local daily = player:kv():get("reward-minutes") or 0
+	local store = player:getXpBoostTime()
+	if daily <= 0 and store <= 0 then return end
+	local id, now = player:getId(), os.time()
+	local elapsed = now - (_G.NextUseXpStamina[id] or now - 1)
+	if elapsed <= 0 then return end
+	local minutes = elapsed > 60 and 2 or 1
+	_G.NextUseXpStamina[id] = now + minutes * 60
+	if daily > 0 then
+		player:kv():set("reward-minutes", math.max(0, daily - minutes))
 	end
-
-	local playerId = player:getId()
-	if not playerId then
-		return false
+	if store > 0 then
+		player:setXpBoostTime(math.max(0, store - minutes * 60))
+		if player:getXpBoostTime() == 0 then player:setXpBoostPercent(0) end
 	end
-
-	local currentTime = os.time()
-	local timePassed = currentTime - _G.NextUseXpStamina[playerId]
-	if timePassed <= 0 then
-		return
-	end
-
-	local xpBoostLeftMinutesByDailyReward = player:kv():get("daily-reward-xp-boost") or 0
-	if timePassed > 60 then
-		if xpBoostMinutes > 2 then
-			xpBoostMinutes = xpBoostMinutes - 2
-			if xpBoostLeftMinutesByDailyReward > 2 then
-				player:kv():set("daily-reward-xp-boost", xpBoostLeftMinutesByDailyReward - 2)
-			end
-		else
-			xpBoostMinutes = 0
-			player:kv():remove("daily-reward-xp-boost")
-		end
-		_G.NextUseXpStamina[playerId] = currentTime + 120
-	else
-		xpBoostMinutes = xpBoostMinutes - 1
-		if xpBoostLeftMinutesByDailyReward > 0 then
-			player:kv():set("daily-reward-xp-boost", xpBoostLeftMinutesByDailyReward - 1)
-		end
-		_G.NextUseXpStamina[playerId] = currentTime + 60
-	end
-	player:setXpBoostTime(xpBoostMinutes * 60)
 end
 
 local function useConcoctionTime(player)
@@ -542,11 +521,15 @@ function Player:onGainExperience(target, exp, rawExp)
 	end
 
 	-- Apply XP Boost (Store or Daily Reward)
-	useStaminaXpBoost(self)
 
 	local xpBoostTimeLeft = self:getXpBoostTime()
 	local hasXpBoost = xpBoostTimeLeft > 0
 	local xpBoostPercent = hasXpBoost and self:getXpBoostPercent() or 0
+	if (self:kv():get("reward-minutes") or 0) > 0 then
+		xpBoostPercent = xpBoostPercent + (self:kv():get("reward-percent") or 0)
+	end
+	xpBoostPercent = xpBoostPercent + (self:kv():get("calendar-xp-percent") or 0)
+	useStaminaXpBoost(self)
 
 	-- Stamina Bonus
 	local staminaBonusXp = 1
