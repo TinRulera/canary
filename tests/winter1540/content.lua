@@ -98,7 +98,7 @@ local function test(pack, modern)
 	end
 	function Game.createNpcType(name)
 		assert(not npcs[name])
-		local npc = { addDialogOptions = function(self, job, topic) self.topic = topic end }
+		local npc = {}
 		function npc:register(config)
 			assert(config.name == name and Game.isLookTypeRegistered(config.outfit.lookType))
 			people = people + 1
@@ -110,7 +110,7 @@ local function test(pack, modern)
 	FocusModule = KeywordHandler
 	NpcHandler = { new = function()
 		return {
-			setMessage = function() end,
+			setMessage = function(self, _, message) self.greeting = message end,
 			setCallback = function(self, _, cb) self.cb = cb end,
 			addModule = function(self, _, name) handlers[name] = self end,
 			checkInteraction = function() return true end,
@@ -152,7 +152,11 @@ local function test(pack, modern)
 	end
 	for name, npc in pairs(npcs) do
 		local handler = assert(handlers[name])
-		for _, word in ipairs({ "job", "tasks", "rewards", assert(npc.topic) }) do
+		local words = { "job", "tasks", "rewards" }
+		for word in assert(handler.greeting):gmatch("{([^}]+)}") do
+			if word ~= "bye" then words[#words + 1] = word end
+		end
+		for _, word in ipairs(words) do
 			handler.reply = nil
 			assert(handler.cb(npc, player, 1, word) and handler.reply)
 			if word == "tasks" then assert(handler.reply:find("71 bounty")) end
